@@ -154,6 +154,7 @@ jobs:
           cp packaging/linux/vibedrop.desktop AppDir/usr/share/applications/
           cp packaging/linux/vibedrop.desktop AppDir/vibedrop.desktop
           cp assets/icon.png AppDir/usr/share/icons/hicolor/256x256/apps/vibedrop.png
+          cp assets/icon.png AppDir/vibedrop.png
           curl -fL --retry 3 -o appimagetool \
             https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool

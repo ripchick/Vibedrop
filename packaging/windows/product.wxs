@@ -9,14 +9,14 @@
            UpgradeCode="A1B2C3D4-1234-4E5F-9A8B-0C1D2E3F4A5B">
     <Package InstallerVersion="200"
              Compressed="yes"
-             InstallScope="perUser"
+             InstallScope="perMachine"
              Description="VibeDrop - a free open-source soundboard" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of VibeDrop is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <UIRef Id="WixUI_Minimal" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="LocalAppDataFolder">
+      <Directory Id="ProgramFilesFolder">
         <Directory Id="INSTALLFOLDER" Name="VibeDrop" />
       </Directory>
     </Directory>
