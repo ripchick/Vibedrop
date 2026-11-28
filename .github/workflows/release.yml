@@ -114,13 +114,14 @@ jobs:
         run: |
           choco install wixtoolset -y --no-progress
           $env:PATH = "C:\Program Files (x86)\WiX Toolset v3.14\bin;$env:PATH"
-          $version = ((Get-Content Cargo.toml | Where-Object { $_ -match '^version = ' }) -replace '[^0-9.]','').Trim()
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), 'version\s*=\s*"([^"]+)"').Groups[1].Value
           New-Item -ItemType Directory -Force msi-src, wix-obj | Out-Null
           Copy-Item target/release/vibedrop.exe msi-src/
           Copy-Item README.md,LICENSE,CHANGELOG.md,THIRD_PARTY_NOTICES.md msi-src/ -ErrorAction SilentlyContinue
-          heat dir msi-src -cg AppFiles -dr INSTALLFOLDER -srd -sfrag -var var.SourceDir -out wix-obj/files.wxs
-          candle -dSourceDir=msi-src -dVersion=$version packaging/windows/product.wxs wix-obj/files.wxs -out wix-obj/
-          light -ext WixUIExtension -b msi-src wix-obj/*.wixobj -out vibedrop-windows-x64.msi
+          heat dir msi-src -cg AppFiles -dr INSTALLFOLDER -srd -sfrag -gg -var var.SourceDir -out wix-obj/files.wxs
+          candle -dSourceDir=msi-src "-dVersion=$($version)" packaging/windows/product.wxs wix-obj/files.wxs -out wix-obj/
+          $objects = Get-ChildItem wix-obj/*.wixobj | ForEach-Object { $_.FullName }
+          light -ext WixUIExtension -b msi-src $objects -out vibedrop-windows-x64.msi
           Get-Item vibedrop-windows-x64.msi | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
@@ -151,6 +152,7 @@ jobs:
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
           cp target/release/vibedrop AppDir/usr/bin/
           cp packaging/linux/vibedrop.desktop AppDir/usr/share/applications/
+          cp packaging/linux/vibedrop.desktop AppDir/vibedrop.desktop
           cp assets/icon.png AppDir/usr/share/icons/hicolor/256x256/apps/vibedrop.png
           curl -fL --retry 3 -o appimagetool \
             https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
