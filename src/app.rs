@@ -33,8 +33,8 @@ use crate::music::spotify::{self, FetchedEntity, SpotifyLink};
 use crate::music::tools::Tools;
 use crate::music::{CollectionKind, MusicAlbum, MusicLibrary, MusicPlayer, MusicTrack, TrackStatus};
 use crate::paths::AppPaths;
-use crate::protocol::{parse_uri, parse_url_text, ProtocolCommand};
-use crate::settings::{CloseBehavior, RetriggerPolicy, Settings};
+use crate::protocol::{parse_uri, parse_url_text, ControlCommand, ProtocolCommand};
+use crate::settings::{CloseBehavior, RetriggerPolicy, Settings, SoundSort};
 use crate::system::{self, ProtocolState, WakeHook};
 use crate::theme::{self, Icon};
 use crossbeam_channel::{unbounded, Receiver, Sender};
@@ -54,6 +54,20 @@ const MIC_TOGGLE_ID: &str = "__action:mic_mute_toggle";
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Parse the `#RGB` / `#RRGGBB` colour used for sound markers.
+fn color_from_hex(text: &str) -> Option<Color32> {
+    let hex = text.strip_prefix('#')?;
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    match hex.len() {
+        6 => Some(Color32::from_rgb(byte(0)?, byte(2)?, byte(4)?)),
+        3 => {
+            let digit = |i: usize| hex[i..i + 1].parse::<u8>().ok().map(|v| v * 17);
+            Some(Color32::from_rgb(digit(0)?, digit(1)?, digit(2)?))
+        }
+        _ => None,
+    }
 }
 
 /// Everything `main` prepares before the window opens.
@@ -153,6 +167,8 @@ struct ActiveDownload {
     handle: DownloadHandle,
     received: u64,
     total: Option<u64>,
+    /// Used for the average speed and the estimated time left.
+    started: Instant,
     label: String,
     play_after: bool,
     url: Url,
@@ -211,6 +227,10 @@ enum MusicAction {
     Previous,
     Stop,
     Repeat,
+    Shuffle,
+    ExportM3u,
+    ImportM3u,
+    MoveTrack(String, String, i32),
     Seek(f32),
     Volume(f32),
     SelectAlbum(String),
@@ -233,6 +253,9 @@ enum Action {
     ClearHotkey(String),
     Remove(String),
     ExtractAudio(String),
+    EditTags(String),
+    MoveUp(String),
+    MoveDown(String),
 }
 
 /// Owned snapshot of one library entry for drawing.
@@ -248,6 +271,17 @@ struct Row {
     volume: f32,
     /// True when the source file is a video (MP4/MOV) with an audio track.
     video: bool,
+    /// Marker colour and labels of this sound.
+    color: Option<String>,
+}
+
+/// State of the dialog that edits a sound's tags, colour and collection.
+struct TagDialog {
+    id: String,
+    name: String,
+    tags: String,
+    color: String,
+    collection: String,
 }
 
 pub struct VibeDropApp {
@@ -267,11 +301,20 @@ pub struct VibeDropApp {
 
     page: Page,
     search: String,
+    /// Currently selected collection (empty = the main one).
+    collection: String,
+    /// Filter on the labels attached to sounds.
+    tag_filter: String,
+    /// Search inside the recently played list.
+    history_search: String,
     history: VecDeque<HistoryItem>,
     now_playing: Option<String>,
     missing: HashSet<String>,
     toasts: Vec<Toast>,
 
+    /// Defaults last seen from the audio host, to notice a device switch without manual refresh.
+    last_default_output: Option<String>,
+    last_default_input: Option<String>,
     failed_downloads: Vec<FailedDownload>,
     route_test: Option<RouteTestReport>,
     route_test_running: bool,
@@ -289,6 +332,8 @@ pub struct VibeDropApp {
     music_tools_checked: bool,
     music_downloads: music_download::DownloadQueue,
     music_url: String,
+    /// Show only albums that have at least one downloaded track.
+    music_offline_only: bool,
     music_importing: bool,
     music_import_error: Option<String>,
     music_import_seq: u64,
@@ -296,6 +341,8 @@ pub struct VibeDropApp {
     music_import_rx: Receiver<MusicImportResult>,
     music_selected_album: Option<String>,
     music_downloading: HashSet<String>,
+    /// When each music download started, for the elapsed-time display.
+    music_download_started: HashMap<String, Instant>,
     music_dirty: bool,
     /// Album covers of the Music section.
     covers: crate::music::cover::CoverCache,
@@ -315,6 +362,7 @@ pub struct VibeDropApp {
     last_page: Page,
 
     rename: Option<RenameDialog>,
+    tag_dialog: Option<TagDialog>,
     hotkey_dialog: Option<HotkeyDialog>,
     url_dialog: Option<UrlDialog>,
     /// The confirmation window for wiping the library, the history and the music cache.
@@ -398,6 +446,7 @@ impl VibeDropApp {
             .map(|e| e.id.clone())
             .collect();
         let cover_dir = paths.root().join("covers");
+        let last_collection = settings.last_collection.clone();
 
         let mut app = Self {
             paths,
@@ -414,10 +463,15 @@ impl VibeDropApp {
             wake,
             page: Page::Library,
             search: String::new(),
+            collection: last_collection,
+            tag_filter: String::new(),
+            history_search: String::new(),
             history: VecDeque::new(),
             now_playing: None,
             missing,
             toasts: Vec::new(),
+            last_default_output: None,
+            last_default_input: None,
             failed_downloads: Vec::new(),
             route_test: None,
             route_test_running: false,
@@ -431,6 +485,7 @@ impl VibeDropApp {
             music_tools_checked: false,
             music_downloads,
             music_url: String::new(),
+            music_offline_only: false,
             music_importing: false,
             music_import_error: None,
             music_import_seq: 0,
@@ -438,6 +493,7 @@ impl VibeDropApp {
             music_import_rx: mi_rx,
             music_selected_album,
             music_downloading: HashSet::new(),
+            music_download_started: HashMap::new(),
             music_dirty: false,
             covers: crate::music::cover::CoverCache::new(cover_dir, cc.egui_ctx.clone()),
             discord,
@@ -447,6 +503,7 @@ impl VibeDropApp {
             last_input: Instant::now(),
             last_page: Page::Library,
             rename: None,
+            tag_dialog: None,
             hotkey_dialog: None,
             url_dialog: None,
             clear_data_dialog: false,
@@ -648,10 +705,35 @@ impl VibeDropApp {
     /// its own folders. The settings (devices, hotkeys, appearance) are kept.
     fn clear_all_data(&mut self) {
         tracing::warn!("the user cleared all data (library, history, music cache)");
+        // Always leave a way back: flush what is in memory, then keep a timestamped copy in the
+        // data folder before anything is deleted.
+        self.save_library();
+        self.save_settings();
+        self.save_music();
+        self.save_history();
+        match self.export_backup() {
+            Ok(path) => self.toast(
+                ToastKind::Info,
+                if lang::ru(&self.settings.language) {
+                    format!("Перед очисткой сохранена копия: {path}")
+                } else {
+                    format!("A copy was saved before clearing: {path}")
+                },
+            ),
+            Err(e) => self.toast(
+                ToastKind::Error,
+                if lang::ru(&self.settings.language) {
+                    format!("Не удалось сохранить копию перед очисткой: {e}")
+                } else {
+                    format!("Could not save a copy before clearing: {e}")
+                },
+            ),
+        }
         self.engine.stop_all();
         self.music_player.stop(&self.engine);
         self.music_downloads.cancel_all();
         self.music_downloading.clear();
+        self.music_download_started.clear();
 
         for file in [
             &self.paths.library_file,
@@ -677,6 +759,43 @@ impl VibeDropApp {
         self.save_history();
         self.save_music();
         self.sync_index();
+    }
+
+    /// Notice when Windows/the desktop changes its default playback or recording device. Named
+    /// selections stay as they are; only the streams that follow the system default are reopened.
+    fn watch_default_devices(&mut self) {
+        let devices = self.engine.devices();
+        if !devices.scanned {
+            return;
+        }
+        let out = devices.default_output.clone();
+        let input = devices.default_input.clone();
+        let changed = self.last_default_output != out || self.last_default_input != input;
+        let seen_before = self.last_default_output.is_some() || self.last_default_input.is_some();
+        if changed && seen_before {
+            self.last_default_output = out.clone();
+            self.last_default_input = input.clone();
+            self.engine.configure(self.device_config());
+            self.toast(
+                ToastKind::Info,
+                if lang::ru(&self.settings.language) {
+                    format!(
+                        "Аудиоустройства изменились: вывод «{}», ввод «{}»",
+                        out.as_deref().unwrap_or("нет"),
+                        input.as_deref().unwrap_or("нет")
+                    )
+                } else {
+                    format!(
+                        "Audio devices changed: output \"{}\", input \"{}\"",
+                        out.as_deref().unwrap_or("none"),
+                        input.as_deref().unwrap_or("none")
+                    )
+                },
+            );
+        } else if changed {
+            self.last_default_output = out;
+            self.last_default_input = input;
+        }
     }
 
     fn device_config(&self) -> DeviceConfig {
@@ -858,6 +977,129 @@ impl VibeDropApp {
         }
     }
 
+    /// Save the selected music album as an `.m3u` playlist (native save dialog on desktop).
+    fn export_m3u_selected(&self) {
+        #[cfg(not(target_os = "android"))]
+        {
+            let id = self
+                .music_selected_album
+                .clone()
+                .or_else(|| self.music.albums.first().map(|a| a.id.clone()));
+            let Some(album) = id.and_then(|id| self.music.get(&id).cloned()) else {
+                return;
+            };
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Export M3U")
+                .add_filter("M3U playlist", &["m3u"])
+                .save_file()
+            {
+                let result = crate::music::playlist::export_m3u(&album.tracks, &path)
+                    .map(|_| path.display().to_string())
+                    .map_err(|e| e.to_string());
+                // The dialog already returned, so a small warning is enough here.
+                if let Err(e) = result {
+                    tracing::warn!("M3U export failed: {e}");
+                }
+            }
+        }
+    }
+
+    /// Add the audio files listed in an `.m3u` playlist to the Music section as one album.
+    fn import_m3u_file(&mut self) {
+        #[cfg(not(target_os = "android"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title("Import M3U")
+                .add_filter("M3U playlist", &["m3u", "m3u8"])
+                .pick_file()
+            else {
+                return;
+            };
+            match crate::music::playlist::import_m3u(&path) {
+                Ok(paths) if !paths.is_empty() => {
+                    let title = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Playlist")
+                        .to_string();
+                    let tracks: Vec<crate::music::MusicTrack> = paths
+                        .into_iter()
+                        .filter(|p| p.is_file())
+                        .map(|p| {
+                            let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("Track").to_string();
+                            let mut t = crate::music::MusicTrack::new(name, "", title.clone(), 0.0, None);
+                            t.path = Some(p.clone());
+                            t.status = crate::music::TrackStatus::Ready;
+                            t.source = Some("m3u".to_string());
+                            t.source_url = Some(p.to_string_lossy().into_owned());
+                            t
+                        })
+                        .collect();
+                    if tracks.is_empty() {
+                        self.toast(ToastKind::Error, "No existing audio files in that playlist");
+                        return;
+                    }
+                    let album = crate::music::MusicAlbum {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        spotify_id: None,
+                        title,
+                        artist: String::new(),
+                        cover_url: None,
+                        source_url: path.to_string_lossy().into_owned(),
+                        added_at: unix_now(),
+                        kind: crate::music::CollectionKind::Playlist,
+                        tracks,
+                    };
+                    let id = album.id.clone();
+                    self.music.add_album(album);
+                    self.music_selected_album = Some(id);
+                    self.save_music();
+                    self.toast(
+                        ToastKind::Success,
+                        if lang::ru(&self.settings.language) {
+                            "Плейлист добавлен в музыку"
+                        } else {
+                            "Playlist added to Music"
+                        },
+                    );
+                }
+                Ok(_) => self.toast(ToastKind::Error, "The playlist is empty"),
+                Err(e) => self.toast(ToastKind::Error, e.to_string()),
+            }
+        }
+    }
+
+    /// Export all-time play counts as a CSV file in the data folder.
+    fn export_stats(&mut self) {
+        let mut csv = String::from("name,plays,collection,tags\n");
+        for e in &self.library.entries {
+            let cell = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+            csv.push_str(&format!(
+                "{},{},{},{}\n",
+                cell(&e.name),
+                e.play_count,
+                cell(&e.collection),
+                cell(&e.tags.join(";"))
+            ));
+        }
+        let path = self.paths.root().join("plays.csv");
+        let result = std::fs::write(&path, csv)
+            .map(|_| path.display().to_string())
+            .map_err(|e| e.to_string());
+        let ru = lang::ru(&self.settings.language);
+        match result {
+            Ok(path) => self.toast(
+                ToastKind::Success,
+                if ru {
+                    format!("Статистика сохранена: {path}")
+                } else {
+                    format!("Statistics saved: {path}")
+                },
+            ),
+            Err(e) => self.toast(ToastKind::Error, e),
+        }
+    }
+
     /// Open the data folder in the file manager.
     fn open_data_folder(&self) {
         #[cfg(target_os = "windows")]
@@ -870,6 +1112,8 @@ impl VibeDropApp {
 
     fn note_played(&mut self, id: &str, name: String) {
         self.now_playing = Some(id.to_string());
+        self.library.note_play(id);
+        self.library_dirty = true;
         self.history.push_front(HistoryItem {
             sound_id: id.to_string(),
             name,
@@ -1515,6 +1759,7 @@ impl VibeDropApp {
         // A retry replaces the file; drop any decoded audio of the old copy.
         self.engine.forget_file(&dest);
         self.music_downloading.insert(track.id.clone());
+        self.music_download_started.insert(track.id.clone(), Instant::now());
         self.music
             .set_status(&track.id, TrackStatus::Downloading, Some("searching".to_string()));
         self.music_dirty = true;
@@ -1550,6 +1795,7 @@ impl VibeDropApp {
         };
         for track in &album.tracks {
             self.music_downloading.remove(&track.id);
+            self.music_download_started.remove(&track.id);
             if let Some(path) = &track.path {
                 self.engine.forget_file(path);
                 // Only delete files that live directly in VibeDrop's own music cache.
@@ -1580,6 +1826,7 @@ impl VibeDropApp {
         self.music_player.stop(&self.engine);
         self.music_downloads.cancel_all();
         self.music_downloading.clear();
+        self.music_download_started.clear();
         for track in self.music.albums.iter().flat_map(|a| a.tracks.iter()) {
             if let Some(path) = &track.path {
                 self.engine.forget_file(path);
@@ -1686,6 +1933,20 @@ impl VibeDropApp {
                 self.music_player
                     .retry_waiting(&self.music, &self.engine, &self.settings);
             }
+            MusicAction::Shuffle => self.music_player.toggle_shuffle(),
+            MusicAction::ExportM3u => self.export_m3u_selected(),
+            MusicAction::ImportM3u => self.import_m3u_file(),
+            MusicAction::MoveTrack(album_id, track_id, delta) => {
+                if let Some(album) = self.music.get_mut(&album_id) {
+                    if let Some(from) = album.tracks.iter().position(|t| t.id == track_id) {
+                        let to = from as i32 + delta;
+                        if to >= 0 && (to as usize) < album.tracks.len() {
+                            album.tracks.swap(from, to as usize);
+                            self.music_dirty = true;
+                        }
+                    }
+                }
+            }
             MusicAction::RemoveAlbum(id) => self.remove_music_album(&id),
             MusicAction::ClearCache => self.clear_music_cache(),
         }
@@ -1713,6 +1974,7 @@ impl VibeDropApp {
                 handle,
                 received: 0,
                 total: None,
+                started: Instant::now(),
                 label,
                 play_after,
                 url: url_copy,
@@ -1736,7 +1998,80 @@ impl VibeDropApp {
                     Err(e) => self.toast(ToastKind::Error, lang::tx(&lang, &e)),
                 }
             }
+            Ok(ProtocolCommand::Control(command)) => self.run_control(command),
             Err(e) => self.toast(ToastKind::Error, lang::tx(&lang, &e.to_string())),
+        }
+    }
+
+    /// Execute the local control commands used by `vibedrop play/stop/volume/next`.
+    fn run_control(&mut self, command: ControlCommand) {
+        let ru = lang::ru(&self.settings.language);
+        let next_track = command == ControlCommand::Next;
+        match command {
+            ControlCommand::PlaySound(name) => {
+                let needle = name.trim().to_lowercase();
+                let id = self
+                    .library
+                    .entries
+                    .iter()
+                    .find(|e| e.name.to_lowercase() == needle)
+                    .or_else(|| {
+                        self.library
+                            .entries
+                            .iter()
+                            .find(|e| e.name.to_lowercase().contains(&needle))
+                    })
+                    .map(|e| e.id.clone());
+                match id {
+                    Some(id) => self.play_sound(&id),
+                    None => self.toast(
+                        ToastKind::Error,
+                        if ru {
+                            format!("Звук «{name}» не найден")
+                        } else {
+                            format!("Sound \"{name}\" was not found")
+                        },
+                    ),
+                }
+            }
+            ControlCommand::Stop => {
+                self.engine.stop_all();
+                self.music_player.stop(&self.engine);
+                self.toast(
+                    ToastKind::Info,
+                    if ru {
+                        "Воспроизведение остановлено"
+                    } else {
+                        "Playback stopped"
+                    },
+                );
+            }
+            ControlCommand::Volume(value) => {
+                self.settings.master_volume = (value as f32 / 100.0).clamp(0.0, 1.0);
+                self.engine.set_levels(self.levels());
+                self.settings_dirty = true;
+                self.toast(
+                    ToastKind::Info,
+                    if ru {
+                        format!("Громкость: {value}%")
+                    } else {
+                        format!("Volume: {value}%")
+                    },
+                );
+            }
+            ControlCommand::Next | ControlCommand::Previous => {
+                let result = if next_track {
+                    self.music_player.next(&self.music, &self.engine, &self.settings)
+                } else {
+                    self.music_player.previous(&self.music, &self.engine, &self.settings)
+                };
+                if let Err(e) = result {
+                    self.toast(ToastKind::Error, lang::tx(&self.settings.language, &e));
+                }
+            }
+            ControlCommand::ToggleMic => {
+                self.toggle_mic_mute();
+            }
         }
     }
 
@@ -1787,6 +2122,7 @@ impl VibeDropApp {
                 }
                 MusicDownloadEvent::Finished { track_id, result } => {
                     self.music_downloading.remove(&track_id);
+                    self.music_download_started.remove(&track_id);
                     match result {
                         DownloadResult::Ready(file) => {
                             self.music.set_ready(
@@ -2057,6 +2393,10 @@ impl VibeDropApp {
             added_at: unix_now(),
             volume: 1.0,
             content_hash: hash,
+            collection: String::new(),
+            tags: Vec::new(),
+            color: None,
+            play_count: 0,
         };
         let sound_id = entry.id.clone();
         self.engine.preload(&sound_id, &entry.path);
@@ -2285,6 +2625,7 @@ impl VibeDropApp {
         let mut want_quit = false;
         let mut want_about = false;
         let mut want_cable_page = false;
+        let mut toggle_mini = false;
         let mut go_page: Option<Page> = None;
         let mut toggle = false;
         let mut levels_changed = false;
@@ -2346,6 +2687,24 @@ impl VibeDropApp {
                                 go_page = Some(page);
                                 ui.close_menu();
                             }
+                        }
+                        ui.separator();
+                        if ui
+                            .button(if lang::ru(&lang) {
+                                if self.settings.mini_panel {
+                                    "Закрыть мини-панель"
+                                } else {
+                                    "Мини-панель (поверх окон)"
+                                }
+                            } else if self.settings.mini_panel {
+                                "Close mini soundboard"
+                            } else {
+                                "Mini soundboard (always on top)"
+                            })
+                            .clicked()
+                        {
+                            toggle_mini = true;
+                            ui.close_menu();
                         }
                     });
                     ui.menu_button(lang::t(&lang, "Help"), |ui| {
@@ -2431,6 +2790,10 @@ impl VibeDropApp {
         }
         if want_about {
             self.about = true;
+        }
+        if toggle_mini {
+            self.settings.mini_panel = !self.settings.mini_panel;
+            self.settings_dirty = true;
         }
         if want_quit {
             self.quitting = true;
@@ -2722,6 +3085,61 @@ impl VibeDropApp {
             });
         });
 
+        // Collections, tags and ordering (the library page only; Favorites shows everything
+        // that was starred, whatever collection it lives in).
+        if !favorites_only {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let main_label = lang::t(&lang, "My sounds").to_string();
+                let mut names: Vec<String> = vec![String::new()];
+                names.extend(self.library.collections());
+                let selected = if self.collection.is_empty() {
+                    main_label.clone()
+                } else {
+                    self.collection.clone()
+                };
+                egui::ComboBox::from_id_source("vibedrop-collection")
+                    .selected_text(selected)
+                    .show_ui(ui, |ui| {
+                        for name in &names {
+                            let label = if name.is_empty() {
+                                main_label.clone()
+                            } else {
+                                name.clone()
+                            };
+                            if ui.selectable_label(self.collection == *name, label).clicked() {
+                                self.collection = name.clone();
+                                self.settings.last_collection = name.clone();
+                                self.settings_dirty = true;
+                            }
+                        }
+                    });
+                egui::ComboBox::from_id_source("vibedrop-sort")
+                    .selected_text(lang::tx(&lang, self.settings.sound_sort.label()))
+                    .show_ui(ui, |ui| {
+                        for kind in SoundSort::ALL {
+                            if ui
+                                .selectable_label(self.settings.sound_sort == kind, lang::tx(&lang, kind.label()))
+                                .clicked()
+                            {
+                                self.settings.sound_sort = kind;
+                                self.settings_dirty = true;
+                            }
+                        }
+                    });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.tag_filter)
+                        .hint_text(if lang::ru(&lang) { "Тег..." } else { "Tag..." })
+                        .desired_width(110.0),
+                );
+                if !self.tag_filter.is_empty()
+                    && theme::secondary_button(ui, if lang::ru(&lang) { "Сбросить" } else { "Clear" }).clicked()
+                {
+                    self.tag_filter.clear();
+                }
+            });
+        }
+
         // Running downloads.
         let mut cancel: Option<u64> = None;
         let mut ids: Vec<u64> = self.downloads.keys().copied().collect();
@@ -2742,11 +3160,27 @@ impl VibeDropApp {
                             cancel = Some(id);
                         }
                         const MIB: f64 = 1024.0 * 1024.0;
+                        let elapsed = dl.started.elapsed().as_secs_f64().max(0.001);
+                        let speed = dl.received as f64 / elapsed;
                         let text = match dl.total {
                             Some(total) if total > 0 => {
-                                format!("{:.1} / {:.1} MiB", dl.received as f64 / MIB, total as f64 / MIB)
+                                let left = if speed > 1024.0 {
+                                    format!(
+                                        " · ~{}",
+                                        theme::fmt_time((total - dl.received.min(total)) as f64 / speed)
+                                    )
+                                } else {
+                                    String::new()
+                                };
+                                format!(
+                                    "{:.1} / {:.1} MiB · {:.1} MiB/s{}",
+                                    dl.received as f64 / MIB,
+                                    total as f64 / MIB,
+                                    speed / MIB,
+                                    left
+                                )
                             }
-                            _ => format!("{:.1} MiB", dl.received as f64 / MIB),
+                            _ => format!("{:.1} MiB · {:.1} MiB/s", dl.received as f64 / MIB, speed / MIB),
                         };
                         ui.label(RichText::new(text).color(theme::c_text_dim()));
                     });
@@ -2795,13 +3229,41 @@ impl VibeDropApp {
             }
         }
 
-        // Rows.
+        // Rows. Favourites are pinned to the top in every ordering.
         let query = self.search.clone();
-        let rows: Vec<Row> = self
+        let tag_query = self.tag_filter.trim().to_lowercase();
+        let collection = self.collection.clone();
+        let mut entries: Vec<&SoundEntry> = self
             .library
             .search(&query)
             .into_iter()
-            .filter(|e| !favorites_only || e.favorite)
+            .filter(|e| (!favorites_only || e.favorite) && (favorites_only || e.collection == collection))
+            .filter(|e| tag_query.is_empty() || e.tags.iter().any(|t| t.contains(&tag_query)))
+            .collect();
+        match self.settings.sound_sort {
+            SoundSort::Name => entries.sort_by(|a, b| {
+                b.favorite
+                    .cmp(&a.favorite)
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            }),
+            SoundSort::Recent => {
+                entries.sort_by(|a, b| b.favorite.cmp(&a.favorite).then_with(|| b.added_at.cmp(&a.added_at)))
+            }
+            SoundSort::Played => entries.sort_by(|a, b| {
+                b.favorite
+                    .cmp(&a.favorite)
+                    .then_with(|| b.play_count.cmp(&a.play_count))
+            }),
+            SoundSort::Custom => entries.sort_by_key(|e| {
+                self.library
+                    .entries
+                    .iter()
+                    .position(|x| x.id == e.id)
+                    .unwrap_or(usize::MAX)
+            }),
+        }
+        let rows: Vec<Row> = entries
+            .into_iter()
             .map(|e| {
                 let mut parts: Vec<String> = Vec::new();
                 parts.push(e.duration_secs.map_or("--:--".to_string(), theme::fmt_time));
@@ -2817,6 +3279,16 @@ impl VibeDropApp {
                         format!("Volume {}%", (e.volume * 100.0).round() as i32)
                     };
                     parts.push(text);
+                }
+                if e.play_count > 0 {
+                    parts.push(if lang::ru(&lang) {
+                        format!("{} проигрываний", e.play_count)
+                    } else {
+                        format!("{} plays", e.play_count)
+                    });
+                }
+                if !e.tags.is_empty() {
+                    parts.push(e.tags.join(", "));
                 }
                 if missing {
                     parts.push(lang::t(&lang, "File missing").to_string());
@@ -2836,6 +3308,7 @@ impl VibeDropApp {
                     missing,
                     volume: e.volume,
                     video,
+                    color: e.color.clone(),
                 }
             })
             .collect();
@@ -2945,10 +3418,16 @@ impl VibeDropApp {
                     } else {
                         theme::c_text()
                     };
-                    ui.add(
-                        egui::Label::new(RichText::new(&row.name).size(15.0).strong().color(name_color))
-                            .wrap_mode(egui::TextWrapMode::Truncate),
-                    );
+                    ui.horizontal(|ui| {
+                        if let Some(color) = row.color.as_deref().and_then(color_from_hex) {
+                            let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                            ui.painter().circle_filled(dot.center(), 3.5, color);
+                        }
+                        ui.add(
+                            egui::Label::new(RichText::new(&row.name).size(15.0).strong().color(name_color))
+                                .wrap_mode(egui::TextWrapMode::Truncate),
+                        );
+                    });
                     let meta_color = if row.missing {
                         theme::c_danger()
                     } else {
@@ -2964,6 +3443,39 @@ impl VibeDropApp {
                     ui.menu_button("\u{2022}\u{2022}\u{2022}", |ui| {
                         if ui.button(lang::t(lang, "Rename")).clicked() {
                             *action = Some(Action::Rename(row.id.clone()));
+                            ui.close_menu();
+                        }
+                        if ui
+                            .button(if lang::ru(lang) {
+                                "Теги, цвет, коллекция..."
+                            } else {
+                                "Tags, colour, collection..."
+                            })
+                            .clicked()
+                        {
+                            *action = Some(Action::EditTags(row.id.clone()));
+                            ui.close_menu();
+                        }
+                        if ui
+                            .button(if lang::ru(lang) {
+                                "Переместить вверх"
+                            } else {
+                                "Move up"
+                            })
+                            .clicked()
+                        {
+                            *action = Some(Action::MoveUp(row.id.clone()));
+                            ui.close_menu();
+                        }
+                        if ui
+                            .button(if lang::ru(lang) {
+                                "Переместить вниз"
+                            } else {
+                                "Move down"
+                            })
+                            .clicked()
+                        {
+                            *action = Some(Action::MoveDown(row.id.clone()));
                             ui.close_menu();
                         }
                         if ui.button(lang::t(lang, "Set hotkey...")).clicked() {
@@ -3096,6 +3608,126 @@ impl VibeDropApp {
             }
             Action::Relink(id) => self.relink_sound(&id),
             Action::ExtractAudio(id) => self.extract_audio(&id),
+            Action::EditTags(id) => {
+                if let Some(entry) = self.library.get(&id) {
+                    self.tag_dialog = Some(TagDialog {
+                        id,
+                        name: entry.name.clone(),
+                        tags: entry.tags.join(", "),
+                        color: entry.color.clone().unwrap_or_default(),
+                        collection: entry.collection.clone(),
+                    });
+                }
+            }
+            Action::MoveUp(id) => self.move_sound(&id, -1),
+            Action::MoveDown(id) => self.move_sound(&id, 1),
+        }
+    }
+
+    /// Change the stored order of one sound (used by the "Custom order" sorting).
+    fn move_sound(&mut self, id: &str, delta: isize) {
+        let Some(from) = self.library.entries.iter().position(|e| e.id == id) else {
+            return;
+        };
+        let to = from as isize + delta;
+        if to >= 0 && (to as usize) < self.library.entries.len() {
+            self.library.entries.swap(from, to as usize);
+            self.library_dirty = true;
+        }
+    }
+
+    /// A small always-on-top window with big buttons, for live use during a stream.
+    fn draw_mini_panel(&mut self, ctx: &egui::Context) {
+        let mut play: Option<String> = None;
+        let mut close = false;
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("VibeDrop").size(16.0).strong().color(theme::c_accent()));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::icon_button(ui, Icon::Quit, 16.0, false)
+                        .on_hover_text("Close")
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            });
+            ui.separator();
+            let mut sounds: Vec<&SoundEntry> = self
+                .library
+                .entries
+                .iter()
+                .filter(|e| check_available(e).is_ok())
+                .collect();
+            sounds.sort_by_key(|e| !e.favorite);
+            if sounds.is_empty() {
+                ui.label("No sounds in the library yet.");
+                return;
+            }
+            let width = (ui.available_width() - 6.0) / 2.0;
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for pair in sounds.chunks(2) {
+                    ui.horizontal(|ui| {
+                        for sound in pair {
+                            let label = if sound.name.len() > 18 {
+                                format!("{}…", sound.name.chars().take(17).collect::<String>())
+                            } else {
+                                sound.name.clone()
+                            };
+                            let resp = ui.add_sized(
+                                [width, 46.0],
+                                egui::Button::new(RichText::new(label).size(13.0).strong()),
+                            );
+                            if resp.clicked() {
+                                play = Some(sound.id.clone());
+                            }
+                        }
+                    });
+                }
+            });
+        });
+        if close {
+            self.settings.mini_panel = false;
+            self.settings_dirty = true;
+        }
+        if let Some(id) = play {
+            self.play_sound(&id);
+        }
+    }
+
+    /// Keyboard shortcuts that change the view (collections are numbered 1..=9).
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        let keys = [
+            Key::Num0,
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ];
+        let pressed = ctx.input(|i| {
+            if !i.modifiers.ctrl && !i.modifiers.command {
+                return None;
+            }
+            keys.iter().position(|k| i.key_pressed(*k))
+        });
+        if let Some(index) = pressed {
+            let names = self.library.collections();
+            let name = if index == 0 {
+                String::new()
+            } else {
+                names.get(index - 1).cloned().unwrap_or_default()
+            };
+            if self.collection != name {
+                self.collection = name.clone();
+                self.settings.last_collection = name;
+                self.settings_dirty = true;
+                self.page = Page::Library;
+            }
         }
     }
 
@@ -3195,6 +3827,20 @@ impl VibeDropApp {
             if total > 0 && theme::secondary_button(ui, lang::t(&lang, "Clear cache")).clicked() {
                 action = Some(MusicAction::ClearCache);
             }
+            if theme::secondary_button(ui, if ru { "Экспорт M3U" } else { "Export M3U" }).clicked() {
+                action = Some(MusicAction::ExportM3u);
+            }
+            if theme::secondary_button(ui, if ru { "Импорт M3U" } else { "Import M3U" }).clicked() {
+                action = Some(MusicAction::ImportM3u);
+            }
+            ui.checkbox(
+                &mut self.music_offline_only,
+                if ru {
+                    "Только скачанное"
+                } else {
+                    "Offline only"
+                },
+            );
         });
         ui.add_space(10.0);
 
@@ -3285,6 +3931,7 @@ impl VibeDropApp {
 
     fn draw_music_player(&mut self, ui: &mut Ui) -> Option<MusicAction> {
         let lang = self.settings.language.clone();
+        let ru = lang::ru(&lang);
         let track = self.music_player.current_track(&self.music).cloned();
         let album = self.music_player.album_id().and_then(|id| self.music.get(id)).cloned();
         let state = self.music_player.state();
@@ -3375,6 +4022,26 @@ impl VibeDropApp {
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
+                    let shuffle = self.music_player.shuffle();
+                    if theme::chip(
+                        ui,
+                        if ru { "Перемешать" } else { "Shuffle" },
+                        if shuffle {
+                            theme::c_accent()
+                        } else {
+                            theme::c_text_dim()
+                        },
+                        shuffle,
+                    )
+                    .on_hover_text(if ru {
+                        "Играть треки в случайном порядке"
+                    } else {
+                        "Play tracks in random order"
+                    })
+                    .clicked()
+                    {
+                        action = Some(MusicAction::Shuffle);
+                    }
                     let label = lang::t(&lang, repeat.label());
                     if theme::chip(
                         ui,
@@ -3482,7 +4149,13 @@ impl VibeDropApp {
     fn draw_music_albums(&mut self, ui: &mut Ui) -> Option<MusicAction> {
         let lang = self.settings.language.clone();
         let ru = lang::ru(&lang);
-        let albums = self.music.albums.clone();
+        let albums: Vec<crate::music::MusicAlbum> = self
+            .music
+            .albums
+            .iter()
+            .filter(|a| !self.music_offline_only || a.ready_count() > 0)
+            .cloned()
+            .collect();
         if albums.is_empty() {
             ui.add_space(30.0);
             theme::frame_card().show(ui, |ui| {
@@ -3791,7 +4464,12 @@ impl VibeDropApp {
                                                     .wrap_mode(egui::TextWrapMode::Truncate),
                                                 );
                                                 let meta = if track.status == TrackStatus::Downloading {
-                                                    lang::t(&lang, "Downloading...").to_string()
+                                                    let secs = self
+                                                        .music_download_started
+                                                        .get(&track.id)
+                                                        .map(|t| t.elapsed().as_secs())
+                                                        .unwrap_or(0);
+                                                    format!("{} ({}s)", lang::t(&lang, "Downloading..."), secs)
                                                 } else if track.status == TrackStatus::Failed {
                                                     track.detail.clone().unwrap_or_else(|| {
                                                         lang::t(&lang, "Download failed").to_string()
@@ -3819,6 +4497,25 @@ impl VibeDropApp {
                                             },
                                         );
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            if ui
+                                                .small_button("↓")
+                                                .on_hover_text(if ru { "Ниже" } else { "Move down" })
+                                                .clicked()
+                                            {
+                                                action =
+                                                    Some(MusicAction::MoveTrack(album.id.clone(), track.id.clone(), 1));
+                                            }
+                                            if ui
+                                                .small_button("↑")
+                                                .on_hover_text(if ru { "Выше" } else { "Move up" })
+                                                .clicked()
+                                            {
+                                                action = Some(MusicAction::MoveTrack(
+                                                    album.id.clone(),
+                                                    track.id.clone(),
+                                                    -1,
+                                                ));
+                                            }
                                             let (text, color, filled) = match track.status {
                                                 TrackStatus::Ready => {
                                                     (lang::t(&lang, "Ready"), theme::c_accent_alt(), true)
@@ -3889,6 +4586,91 @@ impl VibeDropApp {
                 }
             },
         );
+        ui.add_space(8.0);
+        theme::inset().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (icon_rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                theme::paint_icon(
+                    ui.painter(),
+                    Icon::Search,
+                    icon_rect.center(),
+                    15.0,
+                    theme::c_text_faint(),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.history_search)
+                        .frame(false)
+                        .hint_text(if lang::ru(&lang) {
+                            "Поиск по истории..."
+                        } else {
+                            "Search history..."
+                        })
+                        .desired_width(f32::INFINITY),
+                );
+            });
+        });
+
+        // All-time statistics: the history above is capped at 100 entries, these counters are not.
+        ui.add_space(8.0);
+        theme::frame_card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(if lang::ru(&lang) {
+                        "Чаще всего играют"
+                    } else {
+                        "Most played"
+                    })
+                    .size(13.0)
+                    .strong()
+                    .color(theme::c_text()),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::secondary_button(
+                        ui,
+                        if lang::ru(&lang) {
+                            "Экспорт CSV"
+                        } else {
+                            "Export CSV"
+                        },
+                    )
+                    .clicked()
+                    {
+                        self.export_stats();
+                    }
+                });
+            });
+            let mut top: Vec<&crate::library::SoundEntry> =
+                self.library.entries.iter().filter(|e| e.play_count > 0).collect();
+            top.sort_by_key(|e| std::cmp::Reverse(e.play_count));
+            if top.is_empty() {
+                ui.label(
+                    RichText::new(if lang::ru(&lang) {
+                        "Пока нет данных — запустите звук."
+                    } else {
+                        "No data yet — play a sound."
+                    })
+                    .size(12.0)
+                    .color(theme::c_text_faint()),
+                );
+            }
+            for entry in top.into_iter().take(5) {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(&entry.name).size(12.5).color(theme::c_text_dim()))
+                            .wrap_mode(egui::TextWrapMode::Truncate),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{} ×", entry.play_count))
+                                .monospace()
+                                .size(12.5)
+                                .color(theme::c_accent()),
+                        );
+                    });
+                });
+            }
+        });
 
         if self.history.is_empty() {
             ui.add_space(60.0);
@@ -3908,7 +4690,13 @@ impl VibeDropApp {
             ui.push_id("history_scroll", |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
-                    for item in self.history.iter() {
+                    let query = self.history_search.trim().to_lowercase();
+                    let items: Vec<&HistoryItem> = self
+                        .history
+                        .iter()
+                        .filter(|h| query.is_empty() || h.name.to_lowercase().contains(&query))
+                        .collect();
+                    for item in items {
                         let exists = self.library.get(&item.sound_id).is_some();
                         theme::frame_card().show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -3936,6 +4724,18 @@ impl VibeDropApp {
                                             .size(12.5)
                                             .color(theme::c_text_dim()),
                                     );
+                                    if theme::secondary_button(
+                                        ui,
+                                        if lang::ru(&lang) {
+                                            "Повторить"
+                                        } else {
+                                            "Play again"
+                                        },
+                                    )
+                                    .clicked()
+                                    {
+                                        play = Some(item.sound_id.clone());
+                                    }
                                 });
                             });
                         });
@@ -3981,6 +4781,7 @@ impl VibeDropApp {
         let mut unregister = false;
         let mut export_backup = false;
         let mut import_backup = false;
+        let mut restore_backup = false;
         let mut open_data_folder = false;
         let mut clear_data = false;
         let mut check_music_tools = false;
@@ -4191,6 +4992,38 @@ impl VibeDropApp {
                         });
                         if route_on && self.settings.voice_enabled {
                             voice_status(ui, &lang, &voice_state);
+                            // Live input level: the peak is read once per frame and reset, so the
+                            // bar shows what the microphone actually heard since the last frame.
+                            let level = self.engine.voice_level().clamp(0.0, 1.0);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(if ru {
+                                        "Уровень микрофона"
+                                    } else {
+                                        "Microphone level"
+                                    })
+                                    .size(12.0)
+                                    .color(theme::c_text_dim()),
+                                );
+                                let (rect, _) = ui.allocate_exact_size(
+                                    vec2(ui.available_width().min(180.0), 8.0),
+                                    Sense::hover(),
+                                );
+                                ui.painter().rect_filled(rect, Rounding::same(4.0), theme::c_border());
+                                let filled = egui::Rect::from_min_size(
+                                    rect.min,
+                                    vec2(rect.width() * level, rect.height()),
+                                );
+                                ui.painter().rect_filled(
+                                    filled,
+                                    Rounding::same(4.0),
+                                    if level > 0.85 {
+                                        theme::c_danger()
+                                    } else {
+                                        theme::c_accent()
+                                    },
+                                );
+                            });
                         }
                     }
 
@@ -4790,6 +5623,18 @@ impl VibeDropApp {
                         if theme::secondary_button(ui, lang::t(&lang, "Import backup")).clicked() {
                             import_backup = true;
                         }
+                        if theme::secondary_button(
+                            ui,
+                            if lang::ru(&lang) {
+                                "Восстановить последнюю копию"
+                            } else {
+                                "Restore latest backup"
+                            },
+                        )
+                        .clicked()
+                        {
+                            restore_backup = true;
+                        }
                         if theme::secondary_button(ui, lang::t(&lang, "Open data folder")).clicked() {
                             open_data_folder = true;
                         }
@@ -4863,6 +5708,43 @@ impl VibeDropApp {
                 ToastKind::Info,
                 lang::t(&lang, "File import is not available on this platform yet."),
             );
+        }
+        if restore_backup {
+            let latest = std::fs::read_dir(self.paths.root())
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().starts_with("vibedrop-backup-"))
+                .max_by_key(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .trim_start_matches("vibedrop-backup-")
+                        .parse::<u64>()
+                        .unwrap_or(0)
+                })
+                .map(|e| e.path());
+            match latest {
+                Some(path) => match self.import_backup(&path) {
+                    Ok(()) => self.toast(
+                        ToastKind::Success,
+                        if lang::ru(&lang) {
+                            format!("Восстановлено из {}", path.display())
+                        } else {
+                            format!("Restored from {}", path.display())
+                        },
+                    ),
+                    Err(e) => self.toast(ToastKind::Error, e),
+                },
+                None => self.toast(
+                    ToastKind::Error,
+                    if lang::ru(&lang) {
+                        "Копий не найдено"
+                    } else {
+                        "No backup was found"
+                    },
+                ),
+            }
         }
         if open_data_folder {
             self.open_data_folder();
@@ -4979,6 +5861,85 @@ impl VibeDropApp {
             }
         } else if keep {
             self.rename = Some(d);
+        }
+    }
+
+    /// Labels, marker colour and collection of one sound.
+    fn draw_tag_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.tag_dialog.take() else { return };
+        let lang = self.settings.language.clone();
+        let ru = lang::ru(&lang);
+        let mut keep = true;
+        let mut commit = false;
+        egui::Window::new(if ru {
+            format!("Редактор звука «{}»", d.name)
+        } else {
+            format!("Edit sound \"{}\"", d.name)
+        })
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            ui.label(
+                RichText::new(if ru {
+                    "Теги (через запятую)"
+                } else {
+                    "Tags (comma separated)"
+                })
+                .color(theme::c_text_dim()),
+            );
+            ui.add(egui::TextEdit::singleline(&mut d.tags).desired_width(340.0));
+            ui.label(
+                RichText::new(if ru {
+                    "Цвет метки (#RRGGBB, необязательно)"
+                } else {
+                    "Marker colour (#RRGGBB, optional)"
+                })
+                .color(theme::c_text_dim()),
+            );
+            ui.add(egui::TextEdit::singleline(&mut d.color).desired_width(160.0));
+            ui.label(
+                RichText::new(if ru {
+                    "Коллекция (пусто — Мои звуки)"
+                } else {
+                    "Collection (empty = My sounds)"
+                })
+                .color(theme::c_text_dim()),
+            );
+            ui.add(egui::TextEdit::singleline(&mut d.collection).desired_width(340.0));
+            let existing = self.library.collections().join(", ");
+            if !existing.is_empty() {
+                ui.label(
+                    RichText::new(format!("{}: {existing}", if ru { "Есть" } else { "Existing" }))
+                        .size(11.0)
+                        .color(theme::c_text_faint()),
+                );
+            }
+            ui.horizontal(|ui| {
+                if theme::primary_button(ui, lang::t(&lang, "Save")).clicked() {
+                    commit = true;
+                }
+                if theme::secondary_button(ui, lang::t(&lang, "Cancel")).clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            keep = false;
+        }
+        if commit {
+            let tags: Vec<String> = d.tags.split(',').map(str::to_string).collect();
+            let color = if d.color.trim().is_empty() {
+                None
+            } else {
+                Some(d.color.trim().to_string())
+            };
+            let _ = self.library.set_tags(&d.id, tags);
+            let _ = self.library.set_color(&d.id, color);
+            let _ = self.library.set_collection(&d.id, &d.collection);
+            self.save_library();
+        } else if keep {
+            self.tag_dialog = Some(d);
         }
     }
 
@@ -5196,6 +6157,87 @@ impl VibeDropApp {
                         RichText::new("Free open-source soundboard for voice chats (desktop, Rust).")
                             .color(theme::c_text_dim()),
                     );
+                    ui.separator();
+                    // A short diagnostics block: the graphics device is the most common reason
+                    // for a slow UI, and this makes it visible without reading the log file.
+                    let ru = lang::ru(&lang);
+                    ui.label(
+                        RichText::new(if ru {
+                            "Диагностика"
+                        } else {
+                            "Diagnostics"
+                        })
+                        .strong()
+                        .color(theme::c_text()),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "VibeDrop {} · {}",
+                            env!("CARGO_PKG_VERSION"),
+                            crate::render::info()
+                        ))
+                        .size(12.0)
+                        .color(theme::c_text_dim()),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "{} / {} · {}",
+                            std::env::consts::OS,
+                            std::env::consts::ARCH,
+                            self.paths.root().display()
+                        ))
+                        .size(12.0)
+                        .color(theme::c_text_dim()),
+                    );
+                    ui.horizontal(|ui| {
+                        if theme::secondary_button(
+                            ui,
+                            if ru { "Копировать" } else { "Copy" },
+                        )
+                        .clicked()
+                        {
+                            ctx.output_mut(|o| {
+                                o.copied_text = format!(
+                                    "VibeDrop {}\nRenderer: {}\nOS: {} / {}\nData: {}\n",
+                                    env!("CARGO_PKG_VERSION"),
+                                    crate::render::info(),
+                                    std::env::consts::OS,
+                                    std::env::consts::ARCH,
+                                    self.paths.root().display()
+                                );
+                            });
+                            self.toast(
+                                ToastKind::Success,
+                                if ru {
+                                    "Сведения скопированы"
+                                } else {
+                                    "Diagnostics copied"
+                                },
+                            );
+                        }
+                        if theme::secondary_button(ui, if ru { "Папка данных" } else { "Data folder" })
+                            .clicked()
+                        {
+                            self.open_data_folder();
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if theme::secondary_button(ui, "NVIDIA").clicked() {
+                            Self::open_external_url("https://www.nvidia.com/drivers/");
+                        }
+                        if theme::secondary_button(ui, "AMD").clicked() {
+                            Self::open_external_url("https://www.amd.com/en/support");
+                        }
+                        ui.label(
+                            RichText::new(if ru {
+                                "официальные страницы драйверов"
+                            } else {
+                                "official driver pages"
+                            })
+                            .size(11.0)
+                            .color(theme::c_text_faint()),
+                        );
+                    });
                     ui.separator();
                     if lang::ru(&lang) {
                         ui.label(
@@ -5515,14 +6557,14 @@ fn explain_devices(lang: &str, kind: DeviceKind, count: usize, error: Option<&st
     if let Some(e) = error {
         return Some(if windows {
             format!(
-                "Windows РЅРµ РЅР°С€Р»Р° СЃРїРёСЃРєР° СѓСЃС‚СЂРѕР№СЃС‚РІ {noun} ({}). РџСЂРѕРІРµСЂСЊС‚Рµ, С‡С‚Рѕ Р·Р°РїСѓС‰РµРЅР° СЃР»СѓР¶Р±Р° Windows Audio Рё \
-                 СѓСЃС‚Р°РЅРѕРІР»РµРЅ Р°СѓРґРёРѕРґСЂР°Р№РІРµСЂ, Р·Р°С‚РµРј РЅР°Р¶РјРёС‚Рµ «РћР±РЅРѕРІРёС‚СЊ СѓСЃС‚СЂРѕР№СЃС‚РІР°».",
+                "Windows не нашла списка устройств {noun} ({}). Проверьте, что запущена служба Windows Audio и \
+                 установлен аудиодрайвер, затем нажмите «Обновить устройства».",
                 lang::tx(lang, e)
             )
         } else {
             format!(
-                "РЎРёСЃС‚РµРјР° РЅРµ РЅР°С€Р»Р° СЃРїРёСЃРѕРє СѓСЃС‚СЂРѕР№СЃС‚РІ {noun} ({}). РџСЂРѕРІРµСЂСЊС‚Рµ, С‡С‚Рѕ Р·Р°РїСѓС‰РµРЅ Р·РІСѓРєРѕРІРѕР№ СЃРµСЂРІРёСЃ \
-                 (PipeWire РёР»Рё PulseAudio), Р·Р°С‚РµРј РЅР°Р¶РјРёС‚Рµ «РћР±РЅРѕРІРёС‚СЊ СѓСЃС‚СЂРѕР№СЃС‚РІР°».",
+                "Система не нашла список устройств {noun} ({}). Проверьте, что запущен звуковой сервис \
+                 (PipeWire или PulseAudio), затем нажмите «Обновить устройства».",
                 lang::tx(lang, e)
             )
         });
@@ -5533,30 +6575,30 @@ fn explain_devices(lang: &str, kind: DeviceKind, count: usize, error: Option<&st
     if !windows {
         return Some(match kind {
             DeviceKind::Input => {
-                "РЎРёСЃС‚РµРјР° РЅРµ РІРёРґРёС‚ РЅРё РѕРґРЅРѕРіРѕ СѓСЃС‚СЂРѕР№СЃС‚РІР° Р·Р°РїРёСЃРё. РџРѕРґРєР»СЋС‡РёС‚Рµ РјРёРєСЂРѕС„РѕРЅ РёР»Рё РіР°СЂРЅРёС‚СѓСЂСѓ Рё РїСЂРѕРІРµСЂСЊС‚Рµ, \
-                 С‡С‚Рѕ РѕРЅ РЅРµ РІС‹Р±СЂР°РЅ РІ СЃРёСЃС‚РµРјРµ РєР°Рє «default» (PipeWire/PulseAudio РёР»Рё ALSA), Р·Р°С‚РµРј \
-                 РЅР°Р¶РјРёС‚Рµ «РћР±РЅРѕРІРёС‚СЊ СѓСЃС‚СЂРѕР№СЃС‚РІР°»."
+                "Система не видит ни одного устройства записи. Подключите микрофон или гарнитуру и проверьте, \
+                 что он не выбран в системе как «default» (PipeWire/PulseAudio или ALSA), затем \
+                 нажмите «Обновить устройства»."
                     .to_string()
             }
             DeviceKind::Output => {
-                "РЎРёСЃС‚РµРјР° РЅРµ РІРёРґРёС‚ РЅРё РѕРґРЅРѕРіРѕ СѓСЃС‚СЂРѕР№СЃС‚РІР° РІРѕСЃРїСЂРѕРёР·РІРµРґРµРЅРёСЏ. РџРѕРґРєР»СЋС‡РёС‚Рµ РЅР°СѓС€РЅРёРєРё РёР»Рё РєРѕР»РѕРЅРєРё Рё \
-                 РїСЂРѕРІРµСЂСЊС‚Рµ, С‡С‚Рѕ СѓСЃС‚СЂРѕР№СЃС‚РІРѕ РІС‹РІРѕРґР° РІС‹Р±СЂР°РЅРѕ РІ СЃРёСЃС‚РµРјРµ РєР°Рє «default» (PipeWire/PulseAudio РёР»Рё ALSA), \
-                 Р·Р°С‚РµРј РЅР°Р¶РјРёС‚Рµ «РћР±РЅРѕРІРёС‚СЊ СѓСЃС‚СЂРѕР№СЃС‚РІР°»."
+                "Система не видит ни одного устройства воспроизведения. Подключите наушники или колонки и \
+                 проверьте, что устройство вывода выбрано в системе как «default» (PipeWire/PulseAudio или ALSA), \
+                 затем нажмите «Обновить устройства»."
                     .to_string()
             }
         });
     }
     Some(match kind {
         DeviceKind::Input => {
-            "Windows РЅРµ РІРёРґРёС‚ РЅРё РѕРґРЅРѕРіРѕ СѓСЃС‚СЂРѕР№СЃС‚РІР° Р·Р°РїРёСЃРё. РџРѕРґРєР»СЋС‡РёС‚Рµ РјРёРєСЂРѕС„РѕРЅ РёР»Рё РіР°СЂРЅРёС‚СѓСЂСѓ Рё РїСЂРѕРІРµСЂСЊС‚Рµ \
-             «Р—РІСѓРє» (РІРєР»Р°РґРєР° «Р—Р°РїРёСЃСЊ») РЎРІРѕР№СЃС‚РІР° РїСЂР°РІРѕР№ РєРЅРѕРїРєРѕР№ РјС‹С€Рё Рё РІРєР»СЋС‡РёС‚Рµ «РџРѕРєР°Р·С‹РІР°С‚СЊ РѕС‚РєР»СЋС‡РµРЅРЅС‹Рµ \
-             СѓСЃС‚СЂРѕР№СЃС‚РІР°», Р·Р°С‚РµРј РЅР°Р¶РјРёС‚Рµ «РћР±РЅРѕРІРёС‚СЊ СѓСЃС‚СЂРѕР№СЃС‚РІР°»."
+            "Windows не видит ни одного устройства записи. Подключите микрофон или гарнитуру и проверьте \
+             «Звук» (вкладка «Запись») Свойства правой кнопкой мыши и включите «Показывать отключённые \
+             устройства», затем нажмите «Обновить устройства»."
                 .to_string()
         }
         DeviceKind::Output => {
-            "Windows РЅРµ РІРёРґРёС‚ РЅРё РѕРґРЅРѕРіРѕ СѓСЃС‚СЂРѕР№СЃС‚РІР° РІРѕСЃРїСЂРѕРёР·РІРµРґРµРЅРёСЏ. РџРѕРґРєР»СЋС‡РёС‚Рµ РЅР°СѓС€РЅРёРєРё РёР»Рё РєРѕР»РѕРЅРєРё Рё \
-             РїСЂРѕРІРµСЂСЊС‚Рµ «Р—РІСѓРє» (РІРєР»Р°РґРєР° «Р’РѕСЃРїСЂРѕРёР·РІРµРґРµРЅРёРµ») РЎРІРѕР№СЃС‚РІР° РїСЂР°РІРѕР№ РєРЅРѕРїРєРѕР№ РјС‹С€Рё Рё РІРєР»СЋС‡РёС‚Рµ \
-             «РџРѕРєР°Р·С‹РІР°С‚СЊ РѕС‚РєР»СЋС‡РµРЅРЅС‹Рµ СѓСЃС‚СЂРѕР№СЃС‚РІР°», Р·Р°С‚РµРј РЅР°Р¶РјРёС‚Рµ «РћР±РЅРѕРІРёС‚СЊ СѓСЃС‚СЂРѕР№СЃС‚РІР°»."
+            "Windows не видит ни одного устройства воспроизведения. Подключите наушники или колонки и \
+             проверьте «Звук» (вкладка «Воспроизведение») Свойства правой кнопкой мыши и включите \
+             «Показывать отключённые устройства», затем нажмите «Обновить устройства»."
                 .to_string()
         }
     })
@@ -5836,6 +6878,7 @@ fn key_token(key: Key) -> Option<String> {
 impl eframe::App for VibeDropApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.pump_events(ctx);
+        self.watch_default_devices();
         self.covers.poll();
         self.tick_music();
         self.handle_close(ctx);
@@ -5851,8 +6894,21 @@ impl eframe::App for VibeDropApp {
         self.draw_sidebar(ctx);
         self.draw_bottombar(ctx);
         self.draw_central(ctx);
+        if self.settings.mini_panel {
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("vibedrop-mini"),
+                egui::ViewportBuilder::default()
+                    .with_title("VibeDrop Mini")
+                    .with_always_on_top()
+                    .with_inner_size([360.0, 320.0])
+                    .with_min_inner_size([240.0, 200.0]),
+                |ctx, _class| self.draw_mini_panel(ctx),
+            );
+        }
 
+        self.handle_shortcuts(ctx);
         self.draw_rename_dialog(ctx);
+        self.draw_tag_dialog(ctx);
         self.draw_hotkey_dialog(ctx);
         self.draw_url_dialog(ctx);
         self.draw_about_dialog(ctx);
@@ -5875,7 +6931,8 @@ impl eframe::App for VibeDropApp {
                 PlaybackState::Playing | PlaybackState::Loading | PlaybackState::Buffering
             )
             || self.music_importing
-            || !self.music_downloading.is_empty();
+            || !self.music_downloading.is_empty()
+            || (self.page == Page::Settings && self.settings.voice_enabled);
         // Draw less often when nobody is looking: a minimized window changes nothing on screen,
         // and an unfocused one does not need the full animation rate. This keeps the CPU (and
         // the software renderer, when there is no graphics card) quiet without changing how the

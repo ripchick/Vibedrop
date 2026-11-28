@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## 0.20.0
+
+### Added
+- **Command-line control:** `vibedrop play "Sound name"`, `stop`, `next`, `prev`, `mic` and
+  `volume 0..100`. The commands go through the same single-instance channel as
+  `soundpad://` links, so they work with Stream Deck, macros and scripts.
+- **Collections** for sounds (switch with Ctrl+1…9), tags, marker colours, pinning favourites
+  and four sort orders (name, recently added, most played, custom drag order).
+- **Floating mini soundboard** with large buttons, always on top of other windows
+  (Window → Mini soundboard).
+- **Statistics:** every sound keeps its all-time play count; the History page shows the most
+  played ones and can export them as `plays.csv`.
+- **Backups:** clearing the data now saves a timestamped copy first, and Settings → Data folder
+  has a "Restore latest backup" button.
+- **About dialog diagnostics:** version, renderer (including WARP software rendering when there
+  is no graphics card), OS and data folder, with a "Copy" button and links to official NVIDIA
+  and AMD driver pages.
+- **Music:** shuffle, moving tracks up/down in the queue, M3U playlist import/export, an
+  "offline only" filter, elapsed time on downloads plus speed/ETA for sound downloads.
+- **History search** and a "Play again" button on each entry.
+- **Live microphone level meter** in Settings → Audio devices.
+- **Automatic audio device switching:** a new system default output or input is picked up and
+  reported with a notification.
+- `--portable` stores all data in a `VibeDrop-data` folder next to the executable.
+- Windows MSI installer and Linux AppImage are built in the release workflow next to the
+  existing zip/tarball. macOS signing is still not available (needs an Apple Developer account).
+- CI guards against mojibake in the sources and checks that every static UI string has a
+  Russian translation.
+
 ## 0.15.0
 
 ### Added

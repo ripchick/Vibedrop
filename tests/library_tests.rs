@@ -24,6 +24,10 @@ fn entry(name: &str) -> SoundEntry {
         added_at: 0,
         volume: 1.0,
         content_hash: None,
+        collection: String::new(),
+        tags: Vec::new(),
+        color: None,
+        play_count: 0,
     }
 }
 

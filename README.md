@@ -125,6 +125,29 @@ also redraws less often while minimised or out of focus.
 To force a renderer, set the environment variable `VIBEDROP_RENDERER` before starting:
 `glow` (OpenGL) or `wgpu` (Direct3D 12 / Metal / Vulkan).
 
+## Command line and portable mode
+
+VibeDrop can be controlled from a terminal, a macro pad or a stream overlay (the commands are
+sent to the already running instance):
+
+```sh
+vibedrop play "My sound"   # play a library sound by name
+vibedrop stop              # stop every sound and the music
+vibedrop next              # next music track
+vibedrop prev              # previous music track
+vibedrop mic               # mute/unmute the microphone route
+vibedrop volume 50         # master volume in percent
+```
+
+Add `--portable` to keep all settings and sounds in a `VibeDrop-data` folder next to the
+executable (useful on a USB stick). Help → About shows the renderer, OS, data folder and a
+button that copies those details to the clipboard.
+
+Sounds can be split into collections (Ctrl+1…9 to switch), labelled with tags and marker
+colours, sorted by name/date/play count or arranged manually. Window → Mini soundboard opens a
+small always-on-top panel with big buttons. The Music page supports shuffle, queue reordering,
+M3U playlists and an offline-only filter.
+
 ## Linux: installation
 
 Build from source (see below). Distro packages are prepared but not yet published:

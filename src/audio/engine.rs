@@ -280,6 +280,8 @@ struct Shared {
     voice_status: Mutex<RouteState>,
     /// The live source of the running microphone capture, if any.
     voice_live: Mutex<Option<Arc<LiveInput>>>,
+    /// Peak level (0..=1000) of the last input buffer, for the VU meter in Settings.
+    voice_peak: Mutex<Arc<AtomicU32>>,
 }
 
 fn apply_levels(shared: &Shared, levels: Levels) {
@@ -350,6 +352,7 @@ impl Engine {
             stops: Stops::default(),
             voice_status: Mutex::new(RouteState::Disabled),
             voice_live: Mutex::new(None),
+            voice_peak: Mutex::new(Arc::new(AtomicU32::new(0))),
         });
 
         let worker_shared = Arc::clone(&shared);
@@ -512,6 +515,13 @@ impl Engine {
     /// What the optional microphone input is doing right now.
     pub fn voice_state(&self) -> RouteState {
         lock(&self.shared.voice_status).clone()
+    }
+
+    /// Peak level of the microphone since the last call (0..=1), for a live VU meter.
+    /// Calling this once per frame gives a fresh value; the peak is reset on every read.
+    pub fn voice_level(&self) -> f32 {
+        let peak = lock(&self.shared.voice_peak);
+        peak.swap(0, Ordering::Relaxed) as f32 / 1000.0
     }
 
     /// Playback and recording devices as last listed by the worker (never blocks on the hardware).
@@ -1400,11 +1410,21 @@ impl Worker {
             });
         };
         let ch = channels as usize;
+        let peak = Arc::new(AtomicU32::new(0));
+        *lock(&self.shared.voice_peak) = Arc::clone(&peak);
         let stream = match format {
-            cpal::SampleFormat::F32 => build_voice_stream::<f32, _>(device, &config, ch, Arc::clone(&live), on_error),
-            cpal::SampleFormat::I16 => build_voice_stream::<i16, _>(device, &config, ch, Arc::clone(&live), on_error),
-            cpal::SampleFormat::U16 => build_voice_stream::<u16, _>(device, &config, ch, Arc::clone(&live), on_error),
-            cpal::SampleFormat::I32 => build_voice_stream::<i32, _>(device, &config, ch, Arc::clone(&live), on_error),
+            cpal::SampleFormat::F32 => {
+                build_voice_stream::<f32, _>(device, &config, ch, Arc::clone(&live), Arc::clone(&peak), on_error)
+            }
+            cpal::SampleFormat::I16 => {
+                build_voice_stream::<i16, _>(device, &config, ch, Arc::clone(&live), Arc::clone(&peak), on_error)
+            }
+            cpal::SampleFormat::U16 => {
+                build_voice_stream::<u16, _>(device, &config, ch, Arc::clone(&live), Arc::clone(&peak), on_error)
+            }
+            cpal::SampleFormat::I32 => {
+                build_voice_stream::<i32, _>(device, &config, ch, Arc::clone(&live), Arc::clone(&peak), on_error)
+            }
             other => Err(format!("unsupported sample format {other:?}")),
         }
         .map_err(|e| format!("cannot open \"{name}\": {e}"))?;
@@ -1641,6 +1661,7 @@ fn build_voice_stream<T, E>(
     config: &cpal::StreamConfig,
     channels: usize,
     live: Arc<LiveInput>,
+    peak: Arc<AtomicU32>,
     on_error: E,
 ) -> Result<cpal::Stream, String>
 where
@@ -1661,6 +1682,11 @@ where
                     scratch.push(l);
                     scratch.push(r);
                 }
+                let level = scratch
+                    .iter()
+                    .fold(0.0_f32, |max, &sample| max.max(sample.abs()))
+                    .clamp(0.0, 1.0);
+                peak.fetch_max((level * 1000.0) as u32, Ordering::Relaxed);
                 live.push_stereo(&scratch);
             },
             on_error,

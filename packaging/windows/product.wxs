@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX v3 installer for VibeDrop. The file list is harvested from the staged build by heat. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="VibeDrop"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="VibeDrop"
+           UpgradeCode="A1B2C3D4-1234-4E5F-9A8B-0C1D2E3F4A5B">
+    <Package InstallerVersion="200"
+             Compressed="yes"
+             InstallScope="perUser"
+             Description="VibeDrop - a free open-source soundboard" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of VibeDrop is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <UIRef Id="WixUI_Minimal" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="VibeDrop" />
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="VibeDrop" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+    </Feature>
+  </Product>
+</Wix>

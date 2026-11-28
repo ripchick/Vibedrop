@@ -1,6 +1,7 @@
 //! Locations of all per-user data. Nothing is ever written to the current directory.
 
 use directories::ProjectDirs;
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -49,5 +50,18 @@ impl AppPaths {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// `--portable` keeps all data next to the executable (a `VibeDrop-data` folder), so the
+    /// program can live on a USB stick without touching the user profile.
+    pub fn has_portable_flag<I: IntoIterator<Item = OsString>>(args: I) -> bool {
+        args.into_iter()
+            .filter_map(|a| a.into_string().ok())
+            .any(|a| a == "--portable" || a == "-p")
+    }
+
+    pub fn portable_root(exe: &Path) -> PathBuf {
+        let dir = exe.parent().unwrap_or_else(|| Path::new("."));
+        dir.join("VibeDrop-data")
     }
 }

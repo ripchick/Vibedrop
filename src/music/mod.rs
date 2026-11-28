@@ -14,6 +14,7 @@ pub mod cover;
 pub mod download;
 pub mod library;
 pub mod player;
+pub mod playlist;
 pub mod source;
 pub mod spotify;
 pub mod tools;

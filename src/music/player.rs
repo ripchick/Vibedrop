@@ -97,6 +97,8 @@ pub struct MusicPlayer {
     queue: Vec<String>,
     index: usize,
     repeat: RepeatMode,
+    /// Play the queue in a random order.
+    shuffle: bool,
     state: PlaybackState,
     current: Option<String>,
     sound_id: String,
@@ -117,6 +119,7 @@ impl Default for MusicPlayer {
             queue: Vec::new(),
             index: 0,
             repeat: RepeatMode::Off,
+            shuffle: false,
             state: PlaybackState::Idle,
             current: None,
             sound_id: String::new(),
@@ -153,6 +156,52 @@ impl MusicPlayer {
 
     pub fn cycle_repeat(&mut self) {
         self.repeat = self.repeat.next();
+    }
+
+    pub fn shuffle(&self) -> bool {
+        self.shuffle
+    }
+
+    /// Toggle random order. The current track stays first so playback is not interrupted.
+    pub fn toggle_shuffle(&mut self) {
+        self.shuffle = !self.shuffle;
+        self.reshuffle();
+    }
+
+    fn shuffled_ids(&self, ids: &mut [String]) {
+        if !self.shuffle || ids.len() < 2 {
+            return;
+        }
+        let mut seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos() as u64 ^ d.as_secs())
+            .unwrap_or(1)
+            .max(1);
+        for i in (1..ids.len()).rev() {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let j = (seed as usize) % (i + 1);
+            ids.swap(i, j);
+        }
+    }
+
+    /// Rebuild the order after the user toggles shuffle mid-album.
+    fn reshuffle(&mut self) {
+        if self.queue.is_empty() {
+            return;
+        }
+        let mut ids: Vec<String> = self.queue.clone();
+        let current = self.queue.get(self.index).cloned();
+        if let Some(id) = &current {
+            ids.retain(|x| x != id);
+        }
+        self.shuffled_ids(&mut ids);
+        if let Some(id) = current {
+            ids.insert(0, id);
+            self.index = 0;
+        }
+        self.queue = ids;
     }
 
     pub fn error(&self) -> Option<&str> {
@@ -197,7 +246,9 @@ impl MusicPlayer {
         }
         let Some(album) = library.get(album_id) else { return };
         self.album_id = Some(album_id.to_string());
-        self.queue = album.tracks.iter().map(|t| t.id.clone()).collect();
+        let mut ids: Vec<String> = album.tracks.iter().map(|t| t.id.clone()).collect();
+        self.shuffled_ids(&mut ids);
+        self.queue = ids;
         self.index = 0;
         self.state = PlaybackState::Idle;
         self.current = None;
@@ -223,8 +274,17 @@ impl MusicPlayer {
         }
         self.stop_sound(engine);
         self.album_id = Some(album_id.to_string());
-        self.queue = album.tracks.iter().map(|t| t.id.clone()).collect();
-        self.index = start_index.min(self.queue.len() - 1);
+        let mut ids: Vec<String> = album.tracks.iter().map(|t| t.id.clone()).collect();
+        self.shuffled_ids(&mut ids);
+        let index = if self.shuffle {
+            ids.iter()
+                .position(|id| id == &album.tracks[start_index.min(album.tracks.len() - 1)].id)
+                .unwrap_or(0)
+        } else {
+            start_index.min(ids.len() - 1)
+        };
+        self.queue = ids;
+        self.index = index;
         self.current = None;
         self.pending_seek_secs = None;
         self.resume_secs = None;

@@ -19,6 +19,11 @@ pub fn t(lang: &str, text: &'static str) -> &'static str {
     }
 }
 
+/// Whether a static UI string has a Russian translation. Used by the coverage test.
+pub fn has_ru(text: &str) -> bool {
+    ru_lookup(text).is_some()
+}
+
 /// True when the UI language is Russian (switch wording of dynamic `format!` strings).
 pub fn ru(lang: &str) -> bool {
     lang == "ru"
@@ -340,7 +345,7 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "Optional; empty = public page" => "Необязательно; пусто = публичная страница",
         "Optional; stored locally" => "Необязательно; хранится локально",
         "Tools were not checked yet." => "Программы ещё не проверены.",
-        "The Music section imports Spotify tracks, albums and playlists and downloads their audio with yt-dlp. Leave the paths empty to find both programs on PATH; set them when a portable copy is used." => {
+        "The Music section imports Spotify tracks and albums and downloads their audio with yt-dlp. Leave the paths empty to find both programs on PATH; set them when a portable copy is used." => {
             "Раздел «Музыка» импортирует треки, альбомы и плейлисты Spotify и скачивает их аудио через yt-dlp. Оставьте пути пустыми, чтобы искать программы в PATH; укажите их, если используете переносную копию."
         }
         "Environment variables SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are used when the fields are empty. A Client Credentials secret only reads the public catalogue; it is stored in settings.json on this PC." => {

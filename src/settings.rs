@@ -31,6 +31,33 @@ pub enum CloseBehavior {
     Minimize,
 }
 
+/// How the sounds in the library are ordered.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SoundSort {
+    /// Alphabetical, with favourites pinned to the top.
+    #[default]
+    Name,
+    /// Most recently added first.
+    Recent,
+    /// Most played first.
+    Played,
+    /// The order the sounds were added in (drag and drop to rearrange).
+    Custom,
+}
+
+impl SoundSort {
+    pub const ALL: [SoundSort; 4] = [SoundSort::Name, SoundSort::Recent, SoundSort::Played, SoundSort::Custom];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SoundSort::Name => "Name",
+            SoundSort::Recent => "Recently added",
+            SoundSort::Played => "Most played",
+            SoundSort::Custom => "Custom order",
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -78,6 +105,12 @@ pub struct Settings {
     pub playback: PlaybackSettings,
     /// Music section: external tool paths, optional Spotify Web API credentials and volume.
     pub music: MusicSettings,
+    /// Order of the sound rows.
+    pub sound_sort: SoundSort,
+    /// Show the floating mini soundboard while the main window is open.
+    pub mini_panel: bool,
+    /// Collection selected the last time the program ran.
+    pub last_collection: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -210,6 +243,9 @@ impl Default for Settings {
             theme: ThemeSettings::default(),
             playback: PlaybackSettings::default(),
             music: MusicSettings::default(),
+            sound_sort: SoundSort::Name,
+            mini_panel: false,
+            last_collection: String::new(),
         }
     }
 }
@@ -307,6 +343,7 @@ impl Settings {
         trim(&mut self.music.spotify_client_id);
         trim(&mut self.music.spotify_client_secret);
         self.music.volume = clamp_unit(self.music.volume, 0.8);
+        self.last_collection = self.last_collection.trim().chars().take(120).collect();
     }
 
     pub fn load(path: &Path) -> Result<(Settings, LoadStatus), StorageError> {

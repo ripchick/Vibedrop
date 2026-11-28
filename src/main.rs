@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use crossbeam_channel::unbounded;
+use std::ffi::OsString;
 use std::sync::{Arc, Mutex};
 use vibedrop::app::{Startup, VibeDropApp};
 use vibedrop::downloader;
@@ -11,7 +12,7 @@ use vibedrop::fsutil::LoadStatus;
 use vibedrop::library::Library;
 use vibedrop::music::MusicLibrary;
 use vibedrop::paths::AppPaths;
-use vibedrop::protocol::find_uri_arg;
+use vibedrop::protocol::{command_uri, find_uri_arg, ControlCommand};
 use vibedrop::settings::Settings;
 use vibedrop::system::{self, Instance, WakeHook};
 
@@ -106,6 +107,7 @@ fn choose_renderer() -> eframe::Renderer {
     {
         "glow" | "opengl" | "gpu" => {
             vibedrop::render::set_software(false);
+            vibedrop::render::set_info("OpenGL (glow)".to_string());
             return eframe::Renderer::Glow;
         }
         "wgpu" | "dx12" | "software" => {
@@ -124,6 +126,7 @@ fn choose_renderer() -> eframe::Renderer {
     }
 
     vibedrop::render::set_software(false);
+    vibedrop::render::set_info("OpenGL (glow)".to_string());
     eframe::Renderer::Glow
 }
 
@@ -167,6 +170,12 @@ fn wgpu_is_usable() -> bool {
     match device {
         Ok(_) => {
             vibedrop::render::set_software(software);
+            vibedrop::render::set_info(format!(
+                "wgpu · {} ({:?}, {})",
+                info.name,
+                info.backend,
+                if software { "software" } else { "hardware" }
+            ));
             tracing::info!(
                 "wgpu: using {} ({:?}, {})",
                 info.name,
@@ -211,16 +220,56 @@ fn show_startup_error(message: &str) {
     }
 }
 
+/// Turn a simple command line (`vibedrop play "My sound"`, `vibedrop stop`, etc.) into the same
+/// internal link that browser protocol handlers use, so both paths share one implementation.
+fn cli_command(args: &[OsString]) -> Option<String> {
+    let parts: Vec<String> = args
+        .iter()
+        .filter_map(|a| a.to_str().map(str::to_string))
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let verb = parts.first()?.to_ascii_lowercase();
+    let rest = &parts[1..];
+    let command = match verb.as_str() {
+        "play" | "sound" => {
+            let name = rest.join(" ");
+            if name.trim().is_empty() {
+                return None;
+            }
+            ControlCommand::PlaySound(name)
+        }
+        "stop" => ControlCommand::Stop,
+        "next" => ControlCommand::Next,
+        "prev" | "previous" => ControlCommand::Previous,
+        "mic" => ControlCommand::ToggleMic,
+        "volume" => {
+            let value: u32 = rest.first()?.parse().ok()?;
+            if value > 100 {
+                return None;
+            }
+            ControlCommand::Volume(value)
+        }
+        _ => return None,
+    };
+    Some(command_uri(&command))
+}
+
 fn main() -> eframe::Result<()> {
     #[cfg(windows)]
     apply_windows_chrome();
     let mut notices: Vec<String> = Vec::new();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
 
-    let paths = match AppPaths::discover() {
-        Some(p) => p,
-        None => {
-            notices.push("Could not find the per-user data folder; using a temporary folder instead.".to_string());
-            AppPaths::from_root(std::env::temp_dir().join("VibeDrop"))
+    let paths = if AppPaths::has_portable_flag(args.iter().cloned()) {
+        let exe = std::env::current_exe().unwrap_or_default();
+        AppPaths::from_root(AppPaths::portable_root(&exe))
+    } else {
+        match AppPaths::discover() {
+            Some(p) => p,
+            None => {
+                notices.push("Could not find the per-user data folder; using a temporary folder instead.".to_string());
+                AppPaths::from_root(std::env::temp_dir().join("VibeDrop"))
+            }
         }
     };
     if let Err(e) = paths.ensure_dirs() {
@@ -228,8 +277,9 @@ fn main() -> eframe::Result<()> {
     }
     init_logging(&paths);
 
-    // A browser starts a new process for every soundpad:// link: hand it to the running VibeDrop.
-    let initial_uri = find_uri_arg(std::env::args_os().skip(1));
+    // A browser starts a new process for every soundpad:// link, and the command line works the
+    // same way: both are handed to the already running VibeDrop (or executed by the first one).
+    let initial_uri = cli_command(&args).or_else(|| find_uri_arg(args));
     let listener = match system::acquire_instance(initial_uri.as_deref()) {
         Instance::Forwarded => return Ok(()),
         Instance::Primary { listener } => listener,

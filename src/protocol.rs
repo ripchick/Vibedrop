@@ -21,6 +21,7 @@
 //!   has an audio file extension (`.../a.mp3/`), never for directories like `.../audio/`.
 
 use crate::errors::ProtocolError;
+use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
 use std::ffi::OsString;
 use url::Url;
 
@@ -34,9 +35,38 @@ const AUDIO_EXTENSIONS: [&str; 12] = [
     "mp3", "wav", "ogg", "oga", "opus", "flac", "m4a", "aac", "wma", "webm", "aif", "aiff",
 ];
 
+/// A local control command (`vibedrop://command/...`) used by the command line and by scripts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlCommand {
+    /// Play a sound from the library by name.
+    PlaySound(String),
+    Stop,
+    /// Master volume in percent, 0..=100.
+    Volume(u32),
+    Next,
+    Previous,
+    ToggleMic,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProtocolCommand {
     Play { url: Url },
+    Control(ControlCommand),
+}
+
+/// Build the link that is handed to the running instance (or to the first one at start-up).
+pub fn command_uri(command: &ControlCommand) -> String {
+    match command {
+        ControlCommand::PlaySound(name) => format!(
+            "vibedrop://command/play/{}",
+            utf8_percent_encode(name, NON_ALPHANUMERIC)
+        ),
+        ControlCommand::Stop => "vibedrop://command/stop".to_string(),
+        ControlCommand::Volume(v) => format!("vibedrop://command/volume/{v}"),
+        ControlCommand::Next => "vibedrop://command/next".to_string(),
+        ControlCommand::Previous => "vibedrop://command/previous".to_string(),
+        ControlCommand::ToggleMic => "vibedrop://command/mic".to_string(),
+    }
 }
 
 /// Strip whitespace and one layer of quotes that shells, browsers or `%1` expansion may add.
@@ -90,6 +120,10 @@ pub fn parse_uri(input: &str) -> Result<ProtocolCommand, ProtocolError> {
         return Err(ProtocolError::UnsupportedCommand(verb));
     }
 
+    if verb == "command" {
+        return parse_command(rest);
+    }
+
     let first_target = find_target(rest);
 
     // 1. `?url=...`, but only if the `?` belongs to the protocol link and not to the inner URL.
@@ -108,6 +142,42 @@ pub fn parse_uri(input: &str) -> Result<ProtocolCommand, ProtocolError> {
         }),
         None => Err(ProtocolError::MissingUrl),
     }
+}
+
+/// Parse `command/<verb>[/<argument>]`. Arguments are percent-decoded as UTF-8, so sound names
+/// with spaces, Cyrillic letters or slashes survive the trip through the command line / IPC.
+fn parse_command(rest: &str) -> Result<ProtocolCommand, ProtocolError> {
+    let tail = rest.get("command".len()..).unwrap_or("").trim_start_matches('/');
+    let mut parts = tail.splitn(2, '/');
+    let verb = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+    let arg = parts
+        .next()
+        .map(|s| {
+            percent_decode_str(s.trim_matches(is_wrapper))
+                .decode_utf8_lossy()
+                .into_owned()
+        })
+        .unwrap_or_default();
+    let command = match verb.as_str() {
+        "play" if !arg.trim().is_empty() => ControlCommand::PlaySound(arg.trim().to_string()),
+        "play" => return Err(ProtocolError::MissingUrl),
+        "stop" => ControlCommand::Stop,
+        "next" => ControlCommand::Next,
+        "prev" | "previous" => ControlCommand::Previous,
+        "mic" => ControlCommand::ToggleMic,
+        "volume" => {
+            let value: u32 = arg
+                .trim()
+                .parse()
+                .map_err(|_| ProtocolError::InvalidTargetUrl(shorten(&arg)))?;
+            if value > 100 {
+                return Err(ProtocolError::InvalidTargetUrl(shorten(&arg)));
+            }
+            ControlCommand::Volume(value)
+        }
+        other => return Err(ProtocolError::UnsupportedCommand(other.to_string())),
+    };
+    Ok(ProtocolCommand::Control(command))
 }
 
 fn from_param(value: &str) -> Result<ProtocolCommand, ProtocolError> {
@@ -316,6 +386,7 @@ pub fn parse_url_text(text: &str) -> Result<Url, ProtocolError> {
     if has_supported_scheme(s) {
         return match parse_uri(s)? {
             ProtocolCommand::Play { url } => Ok(url),
+            ProtocolCommand::Control(_) => Err(ProtocolError::MissingUrl),
         };
     }
     if s.len() > MAX_URI_LEN {
@@ -350,6 +421,7 @@ mod tests {
     fn ok(s: &str) -> String {
         match parse_uri(s).unwrap() {
             ProtocolCommand::Play { url } => url.to_string(),
+            ProtocolCommand::Control(_) => panic!("expected an audio URL, got a control command"),
         }
     }
 
