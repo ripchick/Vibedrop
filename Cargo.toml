@@ -1,6 +1,6 @@
 [package]
 name = "vibedrop"
-version = "0.14.2"
+version = "0.15.0"
 edition = "2021"
 description = "VibeDrop - a free open-source soundboard with dual audio output"
 license = "Apache-2.0"
@@ -31,8 +31,12 @@ base64 = "0.22"
 # Album covers of the Music section (JPEG/PNG).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
-# GUI, audio and system integration
-eframe = { version = "0.29", features = ["android-native-activity"] }
+# GUI, audio and system integration.
+#
+# Both renderers are compiled in: `wgpu` (Direct3D 12 on Windows, which also brings the
+# built-in WARP software rasteriser, so VibeDrop starts even without a graphics card) and
+# `glow` (OpenGL, the fallback for old machines).
+eframe = { version = "0.29", features = ["android-native-activity", "wgpu"] }
 cpal = "0.15"
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "wav", "pcm", "isomp4", "aac", "alac"] }
 global-hotkey = "0.6"
@@ -40,7 +44,13 @@ percent-encoding = "2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
-winapi = { version = "0.3", features = ["fileapi", "handleapi", "winnt", "namedpipeapi"] }
+winapi = { version = "0.3", features = ["fileapi", "handleapi", "winnt", "namedpipeapi", "winuser"] }
+# eframe does not turn on the Direct3D 12 backend by itself. Without it wgpu would only see
+# Vulkan/OpenGL on Windows, and the built-in WARP software rasteriser (which needs DX12) would
+# be unavailable — exactly the case when the graphics card is missing or broken.
+wgpu = { version = "22.1", default-features = false, features = ["dx12"] }
+# Blocks on the wgpu start-up check in main.rs.
+pollster = "0.4"
 
 # File dialogs exist on desktop only (rfd has no Android backend).
 [target.'cfg(not(target_os = "android"))'.dependencies]

@@ -310,6 +310,8 @@ pub struct VibeDropApp {
     accent_input: String,
     /// When the current page was opened, for the fade-in animation.
     page_anim_start: Option<Instant>,
+    /// Last real input, used to speed up animations briefly after a click or a mouse move.
+    last_input: Instant,
     last_page: Page,
 
     rename: Option<RenameDialog>,
@@ -442,6 +444,7 @@ impl VibeDropApp {
             applied_theme,
             accent_input: String::new(),
             page_anim_start: Some(Instant::now()),
+            last_input: Instant::now(),
             last_page: Page::Library,
             rename: None,
             hotkey_dialog: None,
@@ -5863,13 +5866,60 @@ impl eframe::App for VibeDropApp {
         }
 
         // Keep the progress bar moving and the event queues drained, but stay idle otherwise.
+        // A paused track does not change anything on screen, so it is not "busy".
         let busy = self.engine.voice_count() > 0
             || !self.downloads.is_empty()
             || !self.toasts.is_empty()
-            || self.music_player.state().is_active()
+            || matches!(
+                self.music_player.state(),
+                PlaybackState::Playing | PlaybackState::Loading | PlaybackState::Buffering
+            )
             || self.music_importing
             || !self.music_downloading.is_empty();
-        ctx.request_repaint_after(Duration::from_millis(if busy { 33 } else { 250 }));
+        // Draw less often when nobody is looking: a minimized window changes nothing on screen,
+        // and an unfocused one does not need the full animation rate. This keeps the CPU (and
+        // the software renderer, when there is no graphics card) quiet without changing how the
+        // program looks while it is being used.
+        //
+        // Without a graphics card every frame is rasterised on the CPU, so the frame rate is
+        // lower there; the layout, the colours and the behaviour stay exactly the same.
+        let (minimized, focused) = ctx.input(|i| {
+            let viewport = i.viewport();
+            (viewport.minimized.unwrap_or(false), viewport.focused.unwrap_or(true))
+        });
+        // Right after an input the full rate is used even in software mode, so hovering and
+        // clicking still feel instant. Once the user stops, sustained animations slow down.
+        let now = Instant::now();
+        if ctx.input(|i| !i.events.is_empty()) {
+            self.last_input = now;
+        }
+        let interacting = now.duration_since(self.last_input) < Duration::from_millis(900);
+        let software = crate::render::software();
+        let (busy_ms, idle_ms) = if software {
+            if interacting {
+                (33, 100)
+            } else {
+                (150, 1000)
+            }
+        } else {
+            (33, 500)
+        };
+        let delay_ms = if minimized {
+            1000
+        } else if !focused {
+            if busy {
+                busy_ms * 3
+            } else {
+                idle_ms
+            }
+        } else if busy {
+            busy_ms
+        } else {
+            // Nothing on screen changes while idle; input and background events wake the
+            // window immediately, so a slow heartbeat is enough.
+            idle_ms
+        };
+        ctx.request_repaint_after(Duration::from_millis(delay_ms));
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

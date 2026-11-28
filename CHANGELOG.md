@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.15.0
+
+### Added
+- **VibeDrop now starts without a graphics card.** The window is drawn with wgpu; on Windows
+  it uses Direct3D 12, and when there is no usable video adapter it falls back to WARP, the
+  software rasteriser built into Windows. OpenGL (glow) stays compiled in as a second renderer
+  for old systems. The choice is made at start-up; `VIBEDROP_RENDERER=glow` or
+  `VIBEDROP_RENDERER=wgpu` forces one of them.
+- A native error dialog on Windows if neither renderer can open a window (release builds have
+  no console, so the reason used to be invisible).
+
+### Changed
+- Lower CPU use: a minimised or unfocused window is redrawn much less often, an idle window is
+  redrawn once a second, and paused music no longer keeps the full frame rate. On the software
+  renderer sustained animations run at a lower rate, but for a moment after any mouse or
+  keyboard input the full rate is restored so that clicks and hover effects stay responsive.
+  The layout, the colours and the behaviour are unchanged.
+
 ## 0.14.2
 
 ### Added

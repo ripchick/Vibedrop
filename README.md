@@ -114,6 +114,17 @@ built-in virtual sink (PipeWire/PulseAudio) without installing anything.
    (or via Settings → VIRTUAL OUTPUT (FREE) → "Download free VB-CABLE", no driver ships
    inside VibeDrop itself).
 
+## Running without a graphics card
+
+VibeDrop picks its graphics renderer at start-up. On Windows it uses Direct3D 12; if no usable
+video adapter is found (a broken driver, or the Microsoft Basic Display Adapter), Windows'
+built-in WARP software rasteriser is used instead. The interface and every function stay the
+same — a software renderer simply redraws fewer frames per second and uses more CPU. The app
+also redraws less often while minimised or out of focus.
+
+To force a renderer, set the environment variable `VIBEDROP_RENDERER` before starting:
+`glow` (OpenGL) or `wgpu` (Direct3D 12 / Metal / Vulkan).
+
 ## Linux: installation
 
 Build from source (see below). Distro packages are prepared but not yet published:

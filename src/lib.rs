@@ -13,6 +13,7 @@ pub mod library;
 pub mod music;
 pub mod paths;
 pub mod protocol;
+pub mod render;
 pub mod settings;
 pub mod system;
 pub mod theme;

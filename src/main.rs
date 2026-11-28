@@ -90,6 +90,127 @@ fn apply_windows_chrome() {
     });
 }
 
+/// Which renderer to start with.
+///
+/// `VIBEDROP_RENDERER` can force one of them (`glow` = OpenGL, `wgpu` = Direct3D 12/Metal/
+/// Vulkan). Without it VibeDrop checks on Windows whether wgpu can create a device: the check
+/// also succeeds on the built-in WARP software rasteriser, so a machine without a working
+/// graphics card still starts. If wgpu cannot run at all (very old Windows, no DX12), the
+/// OpenGL renderer is used instead.
+fn choose_renderer() -> eframe::Renderer {
+    match std::env::var("VIBEDROP_RENDERER")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "glow" | "opengl" | "gpu" => {
+            vibedrop::render::set_software(false);
+            return eframe::Renderer::Glow;
+        }
+        "wgpu" | "dx12" | "software" => {
+            // Still find out whether this is the software rasteriser, so the UI can pace
+            // itself accordingly.
+            #[cfg(windows)]
+            let _ = wgpu_is_usable();
+            return eframe::Renderer::Wgpu;
+        }
+        _ => {}
+    }
+
+    #[cfg(windows)]
+    if wgpu_is_usable() {
+        return eframe::Renderer::Wgpu;
+    }
+
+    vibedrop::render::set_software(false);
+    eframe::Renderer::Glow
+}
+
+/// Asks wgpu for an adapter and a device, exactly like the renderer will do later.
+///
+/// A missing graphics card is not a failure: Windows ships WARP, a software rasteriser that
+/// reports itself as a CPU device, and wgpu happily uses it. Only a system without any DX12
+/// adapter (or with a broken driver that cannot create a device) makes this return `false`.
+#[cfg(windows)]
+fn wgpu_is_usable() -> bool {
+    use eframe::wgpu;
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::DX12,
+        ..Default::default()
+    });
+    let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        compatible_surface: None,
+    })) {
+        Some(adapter) => adapter,
+        None => {
+            tracing::warn!("wgpu: no adapter found; using the OpenGL renderer");
+            return false;
+        }
+    };
+    let info = adapter.get_info();
+    let software = info.device_type == wgpu::DeviceType::Cpu;
+    let device = pollster::block_on(adapter.request_device(
+        &wgpu::DeviceDescriptor {
+            label: Some("VibeDrop start-up check"),
+            required_limits: wgpu::Limits {
+                max_texture_dimension_2d: 8192,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        None,
+    ));
+    match device {
+        Ok(_) => {
+            vibedrop::render::set_software(software);
+            tracing::info!(
+                "wgpu: using {} ({:?}, {})",
+                info.name,
+                info.device_type,
+                if software {
+                    "software rasteriser, no graphics card needed"
+                } else {
+                    "hardware"
+                }
+            );
+            true
+        }
+        Err(e) => {
+            vibedrop::render::set_software(false);
+            tracing::warn!("wgpu: cannot create a device ({e}); using the OpenGL renderer");
+            false
+        }
+    }
+}
+
+/// Shows a native error box, because in a release build there is no console to print to.
+#[cfg(windows)]
+fn show_startup_error(message: &str) {
+    use std::os::windows::ffi::OsStrExt;
+    use winapi::um::winuser::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    let wide: Vec<u16> = std::ffi::OsStr::new(message)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let title: Vec<u16> = std::ffi::OsStr::new("VibeDrop")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            wide.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 fn main() -> eframe::Result<()> {
     #[cfg(windows)]
     apply_windows_chrome();
@@ -171,6 +292,8 @@ fn main() -> eframe::Result<()> {
         system::start_listener(listener, ipc_tx, Arc::clone(&wake));
     }
 
+    #[cfg(windows)]
+    let russian = startup_language_is_russian(&settings);
     let startup = Startup {
         paths,
         settings,
@@ -182,7 +305,9 @@ fn main() -> eframe::Result<()> {
         wake,
     };
 
-    let options = eframe::NativeOptions {
+    let renderer = choose_renderer();
+    tracing::info!("renderer: {renderer}");
+    let mut options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("VibeDrop")
             .with_inner_size([1180.0, 760.0])
@@ -191,11 +316,34 @@ fn main() -> eframe::Result<()> {
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
                     .expect("icon.png is a valid PNG"),
             ),
+        renderer,
         ..Default::default()
     };
-    eframe::run_native(
+    if vibedrop::render::software() {
+        // WARP presents by waiting for the monitor, and that wait is busy CPU time. The
+        // picture is drawn on the CPU anyway, so skipping the wait costs nothing visually.
+        options.wgpu_options.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
+        options.wgpu_options.desired_maximum_frame_latency = Some(1);
+    }
+    let result = eframe::run_native(
         "VibeDrop",
         options,
         Box::new(move |cc| Ok(Box::new(VibeDropApp::new(cc, startup)))),
-    )
+    );
+    if let Err(e) = &result {
+        tracing::error!("could not open the window: {e}");
+        #[cfg(windows)]
+        show_startup_error(if russian {
+            "VibeDrop не смог запустить графическую систему.\n\nОбновите драйвер видеокарты или запустите VibeDrop с переменной окружения VIBEDROP_RENDERER=glow.\n\nПодробности записаны в журнал vibedrop.log."
+        } else {
+            "VibeDrop could not start the graphics system.\n\nUpdate the graphics driver, or start VibeDrop with the environment variable VIBEDROP_RENDERER=glow.\n\nDetails were written to vibedrop.log."
+        });
+    }
+    result
+}
+
+/// The start-up error box is shown before the UI exists, so it has to pick the language itself.
+#[cfg(windows)]
+fn startup_language_is_russian(settings: &Settings) -> bool {
+    settings.language.trim() == "ru"
 }
