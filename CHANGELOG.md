@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.21.0
+
+### Changed
+- **A new visual identity: a broadcast console.** Warm graphite equipment, amber signal lamps
+  for playback and teal for the microphone route; Segoe UI for reading and Bahnschrift for
+  engraved titles and timecodes. Labels are in sentence case, with no decorative gradients,
+  ALL-CAPS eyebrows or interchangeable rounded cards.
+- Sound rows are now channel strips with a marker stripe and a single hairline between them,
+  faders have rectangular caps, hotkeys and modes are keycaps, and buttons have square corners.
+- A master **Monitor** panel sits on the right with the on-air sound, a large segmented
+  programme meter, the route lamp and quick Stop/Microphone controls. The bottom bar carries a
+  second, compact meter.
+- On first load the old blue accent and very large corner radius are migrated to the new
+  console defaults; the appearance controls remain available in Settings.
+
 ## 0.20.0
 
 ### Added

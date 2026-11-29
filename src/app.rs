@@ -2551,18 +2551,13 @@ impl VibeDropApp {
                             ui.label(RichText::new("Vibe").size(18.0).strong().color(theme::c_text()));
                             ui.label(RichText::new("Drop").size(18.0).strong().color(theme::c_accent()));
                         });
-                        ui.label(
-                            RichText::new("SOUNDBOARD")
-                                .size(9.0)
-                                .strong()
-                                .color(theme::c_text_faint()),
-                        );
+                        ui.label(RichText::new("sound console").size(10.5).color(theme::c_text_faint()));
                     });
                 });
-                ui.add_space(12.0);
+                ui.add_space(16.0);
                 ui.label(
-                    RichText::new(lang::t(&lang, "CATEGORY"))
-                        .size(10.5)
+                    RichText::new(if lang::ru(&lang) { "Разделы" } else { "Sections" })
+                        .size(11.5)
                         .strong()
                         .color(theme::c_text_faint()),
                 );
@@ -2592,11 +2587,23 @@ impl VibeDropApp {
                 ui.add_space((ui.available_height() - 60.0).max(0.0));
                 let favorites = self.library.favorites().len();
                 let counts = if lang::ru(&lang) {
-                    format!("{} звуков · {} избранных", self.library.len(), favorites)
+                    format!("{} звуков, {} избранных", self.library.len(), favorites)
                 } else {
-                    format!("{} sounds · {} favorites", self.library.len(), favorites)
+                    format!("{} sounds, {} favorites", self.library.len(), favorites)
                 };
                 ui.label(RichText::new(counts).size(12.0).color(theme::c_text_faint()));
+                ui.add_space(6.0);
+                // Two signal lamps: what the console is doing right now.
+                ui.horizontal(|ui| {
+                    for (color, text) in [
+                        (theme::c_accent(), if lang::ru(&lang) { "сигнал" } else { "signal" }),
+                        (theme::c_accent_alt(), if lang::ru(&lang) { "маршрут" } else { "route" }),
+                    ] {
+                        let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, color);
+                        ui.label(RichText::new(text).size(10.5).color(theme::c_text_faint()));
+                    }
+                });
                 if theme::nav_item(
                     ui,
                     Icon::Quit,
@@ -2610,6 +2617,184 @@ impl VibeDropApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
+    }
+
+    /// The master section on the right of the desk: what is on air, the route lamp and a meter.
+    /// It is deliberately a separate panel, not another card in the content flow.
+    fn draw_monitor_panel(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.screen_rect.width()) < 1100.0 {
+            return;
+        }
+        let lang = self.settings.language.clone();
+        let ru = lang::ru(&lang);
+        let now_id = self.now_playing.clone();
+        let progress = now_id.as_deref().and_then(|id| self.engine.progress(id));
+        let name = now_id
+            .as_deref()
+            .and_then(|id| self.library.get(id))
+            .map(|entry| entry.name.clone());
+        let route = self.engine.route_state(OutputRole::Secondary);
+        let mut stop_all = false;
+        let mut mic_click = false;
+
+        egui::SidePanel::right("monitor")
+            .exact_width(236.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::c_sidebar())
+                    .stroke(Stroke::new(1.0_f32, theme::c_border()))
+                    .inner_margin(egui::Margin::symmetric(14.0, 12.0)),
+            )
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(if ru { "Монитор" } else { "Monitor" })
+                        .font(theme::display_font(19.0))
+                        .strong()
+                        .color(theme::c_text()),
+                );
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(if ru { "На воздухе" } else { "On air" })
+                        .size(11.0)
+                        .color(theme::c_text_faint()),
+                );
+                ui.add_space(2.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(name.unwrap_or_else(|| {
+                            if ru {
+                                "Тишина".to_string()
+                            } else {
+                                "Silence".to_string()
+                            }
+                        }))
+                        .size(14.0)
+                        .strong()
+                        .color(if progress.is_some() {
+                            theme::c_accent()
+                        } else {
+                            theme::c_text_dim()
+                        }),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Truncate),
+                );
+                let time = match progress {
+                    Some((pos, total)) => format!("{} / {}", theme::fmt_time(pos), theme::fmt_time(total)),
+                    None => "0:00".to_string(),
+                };
+                ui.label(
+                    RichText::new(time)
+                        .font(theme::display_font(22.0))
+                        .color(theme::c_text()),
+                );
+                // A wide, segmented programme meter — one of the two signature instruments.
+                let (meter, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+                let segments = 18.0;
+                let gap = 2.0;
+                let seg_w = (meter.width() - gap * (segments - 1.0)) / segments;
+                let frac = progress
+                    .map(|(pos, total)| if total > 0.0 { (pos / total) as f32 } else { 0.0 })
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0);
+                for i in 0..segments as usize {
+                    let x = meter.left() + i as f32 * (seg_w + gap);
+                    let cell = egui::Rect::from_min_size(egui::Pos2::new(x, meter.top()), vec2(seg_w, meter.height()));
+                    let lit = frac > 0.0 && (i as f32 + 1.0) / segments <= frac;
+                    let color = if lit {
+                        if i >= segments as usize - 3 {
+                            theme::c_warning()
+                        } else {
+                            theme::c_accent()
+                        }
+                    } else {
+                        theme::with_alpha(theme::c_border(), 0.35)
+                    };
+                    ui.painter().rect_filled(cell, egui::Rounding::same(1.0), color);
+                }
+
+                ui.add_space(18.0);
+                ui.separator();
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(if ru {
+                        "Маршрут микрофона"
+                    } else {
+                        "Microphone route"
+                    })
+                    .size(12.5)
+                    .strong()
+                    .color(theme::c_text_dim()),
+                );
+                let (lamp, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                let route_color = if !self.settings.secondary_enabled {
+                    theme::c_text_faint()
+                } else if self.settings.mic_muted {
+                    theme::c_warning()
+                } else if route.is_active() {
+                    theme::c_accent_alt()
+                } else {
+                    theme::c_danger()
+                };
+                ui.painter().circle_filled(lamp.center(), 4.0, route_color);
+                let route_text = if !self.settings.secondary_enabled {
+                    if ru {
+                        "Выключен"
+                    } else {
+                        "Off"
+                    }
+                } else if self.settings.mic_muted {
+                    if ru {
+                        "Заглушён"
+                    } else {
+                        "Muted"
+                    }
+                } else if route.is_active() {
+                    if ru {
+                        "Активен"
+                    } else {
+                        "Live"
+                    }
+                } else {
+                    if ru {
+                        "Проверьте устройство"
+                    } else {
+                        "Check the device"
+                    }
+                };
+                ui.label(RichText::new(route_text).size(12.0).color(route_color));
+
+                if self.settings.voice_enabled {
+                    let level = self.engine.voice_level().clamp(0.0, 1.0);
+                    let (well, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(well, egui::Rounding::same(2.0), theme::c_input_bg());
+                    let lit = egui::Rect::from_min_size(well.min, vec2(well.width() * level, well.height()));
+                    ui.painter()
+                        .rect_filled(lit, egui::Rounding::same(2.0), theme::c_accent_alt());
+                }
+
+                ui.add_space((ui.available_height() - 96.0).max(0.0));
+                ui.horizontal(|ui| {
+                    if theme::secondary_button(ui, if ru { "Микрофон" } else { "Microphone" }).clicked() {
+                        mic_click = true;
+                    }
+                    if theme::danger_button(ui, if ru { "Стоп" } else { "Stop" }).clicked() {
+                        stop_all = true;
+                    }
+                });
+            });
+        if mic_click {
+            if self.settings.secondary_enabled && route.is_active() {
+                self.toggle_mic_mute();
+            } else {
+                self.page = Page::Settings;
+            }
+        }
+        if stop_all {
+            self.engine.stop_all();
+            self.music_player.stop(&self.engine);
+        }
     }
 
     /// The menu bar: one compact row of drop-downs, in the classic soundboard style.
@@ -2635,10 +2820,11 @@ impl VibeDropApp {
             .frame(
                 egui::Frame::none()
                     .fill(theme::c_sidebar())
-                    .inner_margin(egui::Margin::symmetric(10.0, 3.0)),
+                    .stroke(Stroke::new(1.0_f32, theme::c_border()))
+                    .inner_margin(egui::Margin::symmetric(10.0, 5.0)),
             )
             .show(ctx, |ui| {
-                // Flat menu items: no button frame, just the text (classic soundboard look).
+                // Flat menu items: no button frame, just the text.
                 ui.style_mut().visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
                 ui.style_mut().visuals.widgets.inactive.bg_stroke = Stroke::NONE;
                 ui.style_mut().visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
@@ -2821,12 +3007,19 @@ impl VibeDropApp {
     fn draw_bottombar(&mut self, ctx: &egui::Context) {
         let lang = self.settings.language.clone();
         let mic_state = self.engine.route_state(OutputRole::Secondary);
+        let now_id = self.now_playing.clone();
+        let progress = now_id.as_deref().and_then(|id| self.engine.progress(id));
+        let playhead = progress
+            .map(|(pos, total)| if total > 0.0 { (pos / total) as f32 } else { 0.0 })
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let total_plays: u64 = self.library.entries.iter().map(|e| e.play_count).sum();
         let mut open_settings = false;
         let mut stop_all = false;
         let mut mic_click = false;
         if self.settings.theme.show_status_bar {
             egui::TopBottomPanel::bottom("infobar")
-                .exact_height(44.0)
+                .exact_height(50.0)
                 .frame(
                     egui::Frame::none()
                         .fill(theme::c_sidebar())
@@ -2851,12 +3044,37 @@ impl VibeDropApp {
                                 .color(theme::c_text_dim()),
                         );
                         ui.label(
-                            RichText::new(format!("{}: {}", lang::t(&lang, "Plays"), self.history.len()))
-                                .size(12.5)
-                                .color(theme::c_text_dim()),
+                            RichText::new(if lang::ru(&lang) {
+                                format!("Проигрываний: {total_plays}")
+                            } else {
+                                format!("Plays: {total_plays}")
+                            })
+                            .size(12.5)
+                            .color(theme::c_text_dim()),
                         );
                         if self.discord.status() == crate::discord::DiscordStatus::Connected {
-                            ui.label(RichText::new("Discord").size(12.5).color(theme::c_accent()));
+                            ui.label(RichText::new("Discord").size(12.5).color(theme::c_accent_alt()));
+                        }
+                        ui.add_space(12.0);
+                        // Segmented playhead: a meter, not decoration. It is lit only while
+                        // something is actually playing.
+                        let (meter, _) = ui.allocate_exact_size(vec2(180.0, 12.0), Sense::hover());
+                        let segments = 20.0;
+                        let gap = 2.0;
+                        let seg_w = (meter.width() - gap * (segments - 1.0)) / segments;
+                        for i in 0..segments as usize {
+                            let x = meter.left() + i as f32 * (seg_w + gap);
+                            let cell = egui::Rect::from_min_size(
+                                egui::Pos2::new(x, meter.center().y - 6.0),
+                                vec2(seg_w, 12.0),
+                            );
+                            let lit = playhead > 0.0 && (i as f32 + 1.0) / segments <= playhead;
+                            let color = if lit {
+                                theme::c_accent()
+                            } else {
+                                theme::with_alpha(theme::c_border(), 0.45)
+                            };
+                            ui.painter().rect_filled(cell, egui::Rounding::same(1.0), color);
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if theme::toolbar_button(ui, Icon::Wrench, lang::t(&lang, "Settings")).clicked() {
@@ -3047,12 +3265,12 @@ impl VibeDropApp {
         } else if lang::ru(&lang) {
             (
                 lang::t(&lang, "Library"),
-                format!("{total} звуков · {favorites} избранных"),
+                format!("{total} звуков, {favorites} избранных"),
             )
         } else {
             (
                 lang::t(&lang, "Library"),
-                format!("{total} sounds · {favorites} favorites"),
+                format!("{total} sounds, {favorites} favorites"),
             )
         };
         page_header(ui, title, &subtitle, |ui| {
@@ -3166,21 +3384,21 @@ impl VibeDropApp {
                             Some(total) if total > 0 => {
                                 let left = if speed > 1024.0 {
                                     format!(
-                                        " · ~{}",
+                                        ", ~{} left",
                                         theme::fmt_time((total - dl.received.min(total)) as f64 / speed)
                                     )
                                 } else {
                                     String::new()
                                 };
                                 format!(
-                                    "{:.1} / {:.1} MiB · {:.1} MiB/s{}",
+                                    "{:.1} / {:.1} MiB, {:.1} MiB/s{}",
                                     dl.received as f64 / MIB,
                                     total as f64 / MIB,
                                     speed / MIB,
                                     left
                                 )
                             }
-                            _ => format!("{:.1} MiB · {:.1} MiB/s", dl.received as f64 / MIB, speed / MIB),
+                            _ => format!("{:.1} MiB, {:.1} MiB/s", dl.received as f64 / MIB, speed / MIB),
                         };
                         ui.label(RichText::new(text).color(theme::c_text_dim()));
                     });
@@ -3300,7 +3518,7 @@ impl VibeDropApp {
                 Row {
                     id: e.id.clone(),
                     name: e.name.clone(),
-                    meta: parts.join("  |  "),
+                    meta: parts.join(", "),
                     hotkey: e.hotkey.clone(),
                     hotkey_inactive: self.hotkeys.is_none() || self.inactive_hotkeys.contains(&e.id),
                     favorite: e.favorite,
@@ -3381,18 +3599,25 @@ impl VibeDropApp {
     }
 
     fn draw_row(ui: &mut Ui, number: usize, row: &Row, action: &mut Option<Action>, lang: &str) {
-        theme::sound_card(row.playing).show(ui, |ui| {
+        let strip = theme::sound_card(row.playing).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.set_min_height(38.0);
-                if row.playing {
-                    let (bar, _) = ui.allocate_exact_size(vec2(3.0, 32.0), Sense::hover());
-                    // A gentle pulse, so it is obvious that the sound is playing.
-                    let t = ui.input(|i| i.time) as f32;
-                    let pulse = 0.45 + 0.55 * (t * 2.4).sin().abs();
-                    ui.painter()
-                        .rect_filled(bar, Rounding::same(2.0), theme::with_alpha(theme::c_accent(), pulse));
-                }
+                // Channel stripe: the marker colour when one is set, amber signal when playing.
+                let t = ui.input(|i| i.time) as f32;
+                let pulse = 0.55 + 0.45 * (t * 2.4).sin().abs();
+                let stripe_color = row
+                    .color
+                    .as_deref()
+                    .and_then(color_from_hex)
+                    .unwrap_or(theme::c_accent());
+                let stripe_color = if row.playing {
+                    theme::with_alpha(stripe_color, pulse)
+                } else {
+                    stripe_color
+                };
+                let (stripe, _) = ui.allocate_exact_size(vec2(3.0, 30.0), Sense::hover());
+                ui.painter().rect_filled(stripe, Rounding::same(1.0), stripe_color);
                 ui.add_sized(
                     vec2(28.0, 20.0),
                     egui::Label::new(
@@ -3564,6 +3789,17 @@ impl VibeDropApp {
                 });
             });
         });
+        // Unlit channels are separated by a single hairline, not a stack of identical cards.
+        if !row.playing && ui.is_rect_visible(strip.response.rect) {
+            let r = strip.response.rect;
+            ui.painter().line_segment(
+                [
+                    egui::Pos2::new(r.left() + 2.0, r.bottom()),
+                    egui::Pos2::new(r.right() - 2.0, r.bottom()),
+                ],
+                Stroke::new(1.0_f32, theme::c_border()),
+            );
+        }
     }
     fn apply_action(&mut self, action: Action) {
         match action {
@@ -3808,9 +4044,9 @@ impl VibeDropApp {
         let ready = self.music.ready_count();
         let cache_mb = self.music.cache_bytes() as f64 / (1024.0 * 1024.0);
         let subtitle = if ru {
-            format!("{total} треков · готово {ready} · кэш {cache_mb:.1} МБ")
+            format!("{total} треков, готово {ready}, кэш {cache_mb:.1} МБ")
         } else {
-            format!("{total} tracks · {ready} ready · {cache_mb:.1} MB cached")
+            format!("{total} tracks, {ready} ready, {cache_mb:.1} MB cached")
         };
         let downloading = !self.music_downloading.is_empty();
         let tools_ready = self.music_tools.ready();
@@ -3827,11 +4063,14 @@ impl VibeDropApp {
             if total > 0 && theme::secondary_button(ui, lang::t(&lang, "Clear cache")).clicked() {
                 action = Some(MusicAction::ClearCache);
             }
-            if theme::secondary_button(ui, if ru { "Экспорт M3U" } else { "Export M3U" }).clicked() {
-                action = Some(MusicAction::ExportM3u);
-            }
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
             if theme::secondary_button(ui, if ru { "Импорт M3U" } else { "Import M3U" }).clicked() {
                 action = Some(MusicAction::ImportM3u);
+            }
+            if theme::secondary_button(ui, if ru { "Экспорт M3U" } else { "Export M3U" }).clicked() {
+                action = Some(MusicAction::ExportM3u);
             }
             ui.checkbox(
                 &mut self.music_offline_only,
@@ -4204,10 +4443,14 @@ impl VibeDropApp {
                 |ui| {
                     ui.set_width(left_w);
                     ui.label(
-                        RichText::new(lang::t(&lang, "ALBUMS & PLAYLISTS"))
-                            .size(11.0)
-                            .strong()
-                            .color(theme::c_text_faint()),
+                        RichText::new(if ru {
+                            "Альбомы и плейлисты"
+                        } else {
+                            "Albums and playlists"
+                        })
+                        .size(11.0)
+                        .strong()
+                        .color(theme::c_text_faint()),
                     );
                     egui::ScrollArea::vertical()
                         .id_source("music_album_list")
@@ -4801,7 +5044,7 @@ impl VibeDropApp {
                 // Audio devices.
                 theme::frame_card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::section_title(ui, lang::t(&lang, "AUDIO DEVICES"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Звуковые устройства" } else { "Audio devices" });
                     ui.label(
                         RichText::new(lang::t(
                             &lang,
@@ -5154,7 +5397,7 @@ impl VibeDropApp {
                 // Music: external tools and optional Spotify Web API credentials.
                 theme::frame_card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::section_title(ui, lang::t(&lang, "MUSIC"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Музыка" } else { "Music" });
                     ui.label(
                         RichText::new(lang::t(
                             &lang,
@@ -5250,7 +5493,7 @@ impl VibeDropApp {
                 // Appearance: theme, accent, radius, font size and panel visibility.
                 theme::frame_card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::section_title(ui, lang::t(&lang, "APPEARANCE"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Оформление" } else { "Appearance" });
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(lang::t(&lang, "Theme")).strong());
                         let mut theme_changed = false;
@@ -5347,7 +5590,7 @@ impl VibeDropApp {
                 // Playback behaviour.
                 theme::frame_card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::section_title(ui, lang::t(&lang, "PLAYBACK BEHAVIOUR"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Поведение воспроизведения" } else { "Playback behaviour" });
                     let mut toggle = |ui: &mut egui::Ui, label: &str, value: &mut bool| {
                         if ui.checkbox(value, label).changed() {
                             self.settings_dirty = true;
@@ -5408,7 +5651,7 @@ impl VibeDropApp {
                 // Volume and playback.
                 theme::frame_card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::section_title(ui, lang::t(&lang, "VOLUME AND PLAYBACK"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Громкость и воспроизведение" } else { "Volume and playback" });
                     // Every volume control uses the same 100 px rail and percentage as the master
                     // slider in the header, so the sliders never look like different widgets.
                     egui::Grid::new("playback_grid").num_columns(2).spacing([24.0, 12.0]).show(ui, |ui| {
@@ -5471,7 +5714,7 @@ impl VibeDropApp {
                 // Application behavior.
                 theme::frame_card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::section_title(ui, lang::t(&lang, "APPLICATION"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Приложение" } else { "Application" });
                     egui::Grid::new("app_grid").num_columns(2).spacing([24.0, 12.0]).show(ui, |ui| {
                         ui.label("Language / Язык");
                         egui::ComboBox::from_id_source("language")
@@ -5513,7 +5756,7 @@ impl VibeDropApp {
                 // soundpad:// and vibedrop:// links.
                 theme::frame_card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::section_title(ui, lang::t(&lang, "SOUNDPAD LINKS"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Ссылки Soundpad" } else { "Soundpad links" });
                     ui.label(
                         RichText::new(lang::t(
                             &lang,
@@ -5562,7 +5805,7 @@ impl VibeDropApp {
                 // Hotkeys and data.
                 theme::frame_card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::section_title(ui, lang::t(&lang, "GLOBAL HOTKEYS"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Горячие клавиши" } else { "Global hotkeys" });
                     match (&self.hotkey_error, &self.hotkeys) {
                         (Some(e), _) => {
                             ui.label(RichText::new(lang::tx(&lang, e)).color(theme::c_danger()));
@@ -5606,7 +5849,7 @@ impl VibeDropApp {
                         }
                     });
                     ui.add_space(4.0);
-                    theme::section_title(ui, lang::t(&lang, "DATA FOLDER"));
+                    theme::section_title(ui, if lang::ru(&lang) { "Папка данных" } else { "Data folder" });
                     ui.label(RichText::new(self.paths.root().display().to_string()).size(12.5).color(theme::c_text_dim()));
                     ui.label(
                         RichText::new(lang::t(
@@ -6662,12 +6905,32 @@ fn write_wav16(path: &std::path::Path, samples: &[f32], rate: u32) -> std::io::R
 fn page_header(ui: &mut Ui, title: &str, subtitle: &str, actions: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(RichText::new(title).size(34.0).strong().color(theme::c_text()));
-            ui.label(RichText::new(subtitle).size(13.0).color(theme::c_text_dim()));
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(
+                RichText::new(title)
+                    .font(theme::display_font(29.0))
+                    .strong()
+                    .color(theme::c_text()),
+            );
+            ui.label(RichText::new(subtitle).size(12.5).color(theme::c_text_dim()));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), actions);
     });
+    // A rule under the title, with a short amber index mark — the engraved edge of a panel.
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.0), Sense::hover());
+    ui.painter().rect_filled(
+        egui::Rect::from_min_size(rect.min, vec2(46.0, 2.0)),
+        0.0,
+        theme::c_accent(),
+    );
+    ui.painter().line_segment(
+        [
+            egui::Pos2::new(rect.left() + 46.0, rect.top() + 1.0),
+            egui::Pos2::new(rect.right(), rect.top() + 1.0),
+        ],
+        Stroke::new(1.0_f32, theme::c_border()),
+    );
+    ui.add_space(12.0);
 }
 
 /// A volume slider and its percentage, the exact size of the header's master control.
@@ -6892,6 +7155,7 @@ impl eframe::App for VibeDropApp {
 
         self.draw_header(ctx);
         self.draw_sidebar(ctx);
+        self.draw_monitor_panel(ctx);
         self.draw_bottombar(ctx);
         self.draw_central(ctx);
         if self.settings.mini_panel {

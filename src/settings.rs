@@ -308,14 +308,29 @@ impl Settings {
         if self.language.trim().is_empty() {
             self.language = "en".to_string();
         }
-        // Appearance.
+        // Appearance. The old blue-black variant is folded into the new warm console.
+        if self.theme.variant == "midnight" {
+            self.theme.variant = "dark".to_string();
+        }
         if !matches!(self.theme.variant.as_str(), "dark" | "midnight" | "light") {
             self.theme.variant = "dark".to_string();
         }
         if !self.theme.accent.is_empty() && !is_hex_color(&self.theme.accent) {
             self.theme.accent.clear();
         }
-        self.theme.corner_radius = self.theme.corner_radius.clamp(0.0, 24.0);
+        // One-time move to the console identity: the blue shades used by the previous design
+        // would cover the amber/teal signal colours, and very round corners fought the new
+        // square-cornered hardware controls.
+        if matches!(
+            self.theme.accent.to_ascii_lowercase().as_str(),
+            "#2e9be6" | "#4cc2ff" | "#0f76bd" | "#1b8ad8"
+        ) {
+            self.theme.accent.clear();
+        }
+        self.theme.corner_radius = self.theme.corner_radius.clamp(0.0, 12.0);
+        if self.theme.font_scale < 14.0 {
+            self.theme.font_scale = 14.0;
+        }
         self.theme.font_scale = if self.theme.font_scale.is_finite() {
             self.theme.font_scale.clamp(12.0, 20.0)
         } else {

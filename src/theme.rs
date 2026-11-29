@@ -1,13 +1,16 @@
-//! Central visual identity of VibeDrop: CLASSIC SOUNDBOARD (dark grey + blue).
+//! Visual identity of VibeDrop: a broadcast console in warm graphite.
 //!
-//! All colors live here. `apply` installs the palette into egui, and the helpers below draw
-//! buttons, cards and icons that match it. Icons are painted with shapes (not font glyphs), so
-//! they look the same on every machine and never turn into "tofu" boxes.
+//! The palette is built around the job of the program: amber is "signal present" (playback),
+//! teal is "route live" (the microphone path), graphite is the equipment, paper is the lettering.
+//! Controls are drawn to read as physical parts of a desk — faders, keycaps, channel strips —
+//! rather than as a set of interchangeable web cards. Icons are painted with shapes so they
+//! never turn into tofu boxes on a machine without the right font.
 
 use eframe::egui::{
     self, epaint::Shadow, vec2, Align2, Color32, CursorIcon, FontData, FontDefinitions, FontFamily, FontId, Margin,
     Pos2, Rect, Response, RichText, Rounding, Sense, Shape, Stroke, TextStyle, Ui,
 };
+use std::sync::Arc;
 
 // ---- Palette ---------------------------------------------------------------------------------
 
@@ -33,64 +36,64 @@ pub struct Palette {
     pub warning: Color32,
 }
 
-/// The classic soundboard look (dark grey surfaces, blue accents).
+/// Warm graphite equipment with amber signal lamps.
 const DARK: Palette = Palette {
-    bg: Color32::from_rgb(0x3C, 0x3C, 0x3C),
-    card: Color32::from_rgb(0x4A, 0x4A, 0x4A),
-    card_hover: Color32::from_rgb(0x56, 0x56, 0x56),
-    sidebar: Color32::from_rgb(0x45, 0x45, 0x45),
-    input_bg: Color32::from_rgb(0x33, 0x33, 0x33),
-    accent: Color32::from_rgb(0x2E, 0x9B, 0xE6),
-    accent_hover: Color32::from_rgb(0x4A, 0xB4, 0xF5),
-    accent_dim: Color32::from_rgb(0x1E, 0x6B, 0xA6),
-    accent_fill: Color32::from_rgb(0x1F, 0x3F, 0x5C),
-    accent_alt: Color32::from_rgb(0x7C, 0xF0, 0xD4),
-    border: Color32::from_rgb(0x2E, 0x2E, 0x2E),
-    text: Color32::from_rgb(0xF2, 0xF2, 0xF2),
-    text_dim: Color32::from_rgb(0xC0, 0xC0, 0xC0),
-    text_faint: Color32::from_rgb(0x8A, 0x8A, 0x8A),
-    danger: Color32::from_rgb(0xFF, 0x6B, 0x6B),
-    warning: Color32::from_rgb(0xFF, 0xD1, 0x66),
+    bg: Color32::from_rgb(0x23, 0x22, 0x1F),
+    card: Color32::from_rgb(0x2E, 0x2D, 0x29),
+    card_hover: Color32::from_rgb(0x3A, 0x38, 0x33),
+    sidebar: Color32::from_rgb(0x1D, 0x1C, 0x1A),
+    input_bg: Color32::from_rgb(0x18, 0x18, 0x16),
+    accent: Color32::from_rgb(0xE6, 0xA9, 0x3C),
+    accent_hover: Color32::from_rgb(0xF5, 0xC2, 0x62),
+    accent_dim: Color32::from_rgb(0x8C, 0x66, 0x24),
+    accent_fill: Color32::from_rgb(0x4A, 0x38, 0x1E),
+    accent_alt: Color32::from_rgb(0x6C, 0xB9, 0xA8),
+    border: Color32::from_rgb(0x49, 0x46, 0x40),
+    text: Color32::from_rgb(0xF1, 0xEE, 0xE6),
+    text_dim: Color32::from_rgb(0xBA, 0xB6, 0xAD),
+    text_faint: Color32::from_rgb(0x87, 0x83, 0x7A),
+    danger: Color32::from_rgb(0xD9, 0x6F, 0x63),
+    warning: Color32::from_rgb(0xE6, 0xA9, 0x3C),
 };
 
-/// Deep blue-black surfaces with the same blue accent.
+/// A cooler, dimmer studio after midnight — same signal colours.
 const MIDNIGHT: Palette = Palette {
-    bg: Color32::from_rgb(0x14, 0x17, 0x20),
-    card: Color32::from_rgb(0x1D, 0x21, 0x2C),
-    card_hover: Color32::from_rgb(0x26, 0x2B, 0x38),
-    sidebar: Color32::from_rgb(0x18, 0x1C, 0x26),
-    input_bg: Color32::from_rgb(0x11, 0x14, 0x1C),
-    accent: Color32::from_rgb(0x4C, 0xC2, 0xFF),
-    accent_hover: Color32::from_rgb(0x6B, 0xDB, 0xFF),
-    accent_dim: Color32::from_rgb(0x2A, 0x6B, 0xA8),
-    accent_fill: Color32::from_rgb(0x1B, 0x3A, 0x52),
-    accent_alt: Color32::from_rgb(0x7C, 0xF0, 0xD4),
-    border: Color32::from_rgb(0x2A, 0x30, 0x3D),
-    text: Color32::from_rgb(0xF2, 0xF5, 0xFA),
-    text_dim: Color32::from_rgb(0xB4, 0xBE, 0xCE),
-    text_faint: Color32::from_rgb(0x76, 0x82, 0x95),
-    danger: Color32::from_rgb(0xFF, 0x6B, 0x6B),
-    warning: Color32::from_rgb(0xFF, 0xD1, 0x66),
+    bg: Color32::from_rgb(0x1B, 0x1D, 0x1E),
+    card: Color32::from_rgb(0x25, 0x29, 0x2B),
+    card_hover: Color32::from_rgb(0x31, 0x36, 0x38),
+    sidebar: Color32::from_rgb(0x18, 0x1B, 0x1C),
+    input_bg: Color32::from_rgb(0x14, 0x17, 0x18),
+    accent: Color32::from_rgb(0xE6, 0xA9, 0x3C),
+    accent_hover: Color32::from_rgb(0xF5, 0xC2, 0x62),
+    accent_dim: Color32::from_rgb(0x8C, 0x66, 0x24),
+    accent_fill: Color32::from_rgb(0x45, 0x37, 0x20),
+    accent_alt: Color32::from_rgb(0x6C, 0xB9, 0xA8),
+    border: Color32::from_rgb(0x3C, 0x42, 0x43),
+    text: Color32::from_rgb(0xEF, 0xF0, 0xEC),
+    text_dim: Color32::from_rgb(0xB1, 0xB7, 0xB4),
+    text_faint: Color32::from_rgb(0x7B, 0x83, 0x80),
+    danger: Color32::from_rgb(0xD9, 0x6F, 0x63),
+    warning: Color32::from_rgb(0xE6, 0xA9, 0x3C),
 };
 
-/// Light surfaces for bright rooms.
+/// Paper console for bright rooms: ink on warm stock, the same signal lamps.
 const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(0xF2, 0xF2, 0xF2),
-    card: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    card_hover: Color32::from_rgb(0xE9, 0xEE, 0xF5),
-    sidebar: Color32::from_rgb(0xEC, 0xEC, 0xEC),
-    input_bg: Color32::from_rgb(0xF7, 0xF7, 0xF7),
-    accent: Color32::from_rgb(0x0F, 0x76, 0xBD),
-    accent_hover: Color32::from_rgb(0x1B, 0x8A, 0xD8),
-    accent_dim: Color32::from_rgb(0x9A, 0xC9, 0xE8),
-    accent_fill: Color32::from_rgb(0xDC, 0xEC, 0xFA),
-    accent_alt: Color32::from_rgb(0x10, 0x8A, 0x74),
-    border: Color32::from_rgb(0xD6, 0xD6, 0xD6),
-    text: Color32::from_rgb(0x1A, 0x1A, 0x1A),
-    text_dim: Color32::from_rgb(0x4A, 0x4A, 0x4A),
-    text_faint: Color32::from_rgb(0x8A, 0x8A, 0x8A),
-    danger: Color32::from_rgb(0xC4, 0x28, 0x28),
-    warning: Color32::from_rgb(0xB2, 0x7A, 0x00),
+    bg: Color32::from_rgb(0xED, 0xE9, 0xE1),
+    card: Color32::from_rgb(0xF7, 0xF4, 0xED),
+    card_hover: Color32::from_rgb(0xE6, 0xE0, 0xD4),
+    sidebar: Color32::from_rgb(0xE1, 0xDC, 0xD2),
+    input_bg: Color32::from_rgb(0xFA, 0xF8, 0xF3),
+    accent: Color32::from_rgb(0x96, 0x5C, 0x0C),
+    accent_hover: Color32::from_rgb(0xB4, 0x74, 0x1A),
+    accent_dim: Color32::from_rgb(0xCB, 0xA6, 0x6B),
+    accent_fill: Color32::from_rgb(0xEF, 0xE2, 0xC8),
+    accent_alt: Color32::from_rgb(0x2C, 0x85, 0x75),
+    border: Color32::from_rgb(0xCF, 0xC8, 0xBB),
+    text: Color32::from_rgb(0x23, 0x1F, 0x1A),
+    text_dim: Color32::from_rgb(0x5A, 0x54, 0x4C),
+    text_faint: Color32::from_rgb(0x8E, 0x87, 0x7C),
+    danger: Color32::from_rgb(0xB3, 0x44, 0x37),
+    warning: Color32::from_rgb(0x96, 0x5C, 0x0C),
 };
 
 static PALETTE: std::sync::RwLock<Palette> = std::sync::RwLock::new(DARK);
@@ -255,26 +258,26 @@ pub fn apply(ctx: &egui::Context) {
     v.faint_bg_color = palette().card;
     v.code_bg_color = palette().card_hover;
     v.window_stroke = Stroke::new(1.0_f32, c_border());
-    v.window_rounding = Rounding::same(10.0);
-    v.menu_rounding = Rounding::same(8.0);
+    v.window_rounding = Rounding::same(12.0);
+    v.menu_rounding = Rounding::same(6.0);
     v.window_shadow = Shadow {
-        offset: vec2(0.0, 16.0),
-        blur: 38.0,
+        offset: vec2(0.0, 12.0),
+        blur: 30.0,
         spread: 0.0,
-        color: Color32::from_black_alpha(205),
+        color: Color32::from_black_alpha(170),
     };
     v.popup_shadow = Shadow {
-        offset: vec2(0.0, 9.0),
-        blur: 24.0,
+        offset: vec2(0.0, 6.0),
+        blur: 18.0,
         spread: 0.0,
-        color: Color32::from_black_alpha(175),
+        color: Color32::from_black_alpha(150),
     };
     v.selection.bg_fill = c_accent_dim();
     v.selection.stroke = Stroke::new(1.0_f32, c_accent());
     v.hyperlink_color = c_accent();
     v.slider_trailing_fill = true;
 
-    let r = Rounding::same(corner());
+    let r = Rounding::same(corner().min(6.0));
 
     v.widgets.noninteractive.bg_fill = c_card();
     v.widgets.noninteractive.weak_bg_fill = c_card();
@@ -308,22 +311,22 @@ pub fn apply(ctx: &egui::Context) {
 
     ctx.set_visuals(v);
 
-    // Fluent look: use the system UI font (Segoe UI on Windows) when available.
-    load_system_font(ctx);
+    // One typeface for reading, one for the engraved/technical details of the console.
+    load_fonts(ctx);
 
     ctx.style_mut(|s| {
         let font = font_scale();
-        s.spacing.item_spacing = vec2(13.0, 12.0);
-        s.spacing.button_padding = vec2(17.0, 9.0);
-        s.spacing.interact_size.y = 36.0;
-        s.spacing.window_margin = Margin::same(22.0);
+        s.spacing.item_spacing = vec2(10.0, 9.0);
+        s.spacing.button_padding = vec2(15.0, 8.0);
+        s.spacing.interact_size.y = 34.0;
+        s.spacing.window_margin = Margin::same(20.0);
         s.spacing.slider_width = 180.0;
         s.spacing.combo_width = 230.0;
         s.text_styles = [
-            (TextStyle::Heading, FontId::new(font + 19.0, FontFamily::Proportional)),
-            (TextStyle::Body, FontId::new(font, FontFamily::Proportional)),
-            (TextStyle::Button, FontId::new(font - 0.5, FontFamily::Proportional)),
-            (TextStyle::Small, FontId::new(font - 2.5, FontFamily::Proportional)),
+            (TextStyle::Heading, display_font(font + 17.0)),
+            (TextStyle::Body, body_font(font)),
+            (TextStyle::Button, body_font(font - 0.5)),
+            (TextStyle::Small, body_font(font - 2.0)),
             (TextStyle::Monospace, FontId::new(font - 1.0, FontFamily::Monospace)),
         ]
         .into();
@@ -354,72 +357,117 @@ pub fn apply_settings(ctx: &egui::Context, settings: &crate::settings::ThemeSett
 
 // ---- Frames ----------------------------------------------------------------------------------
 
-/// Fluent look: prefer the system UI font (Segoe UI on Windows). Falls back silently.
-fn load_system_font(ctx: &egui::Context) {
+/// Segoe UI carries the prose, Bahnschrift carries the engraved details and numbers, Consolas
+/// carries small technical readouts. All three are read from the operating system, never shipped.
+fn load_fonts(ctx: &egui::Context) {
     if !cfg!(target_os = "windows") {
         return;
     }
-    let path = std::path::Path::new(r"C:\Windows\Fonts\segoeui.ttf");
-    let Ok(bytes) = std::fs::read(path) else {
-        return;
+    let load = |path: &str| {
+        std::fs::read(path)
+            .ok()
+            .map(|bytes| Box::leak(bytes.into_boxed_slice()) as &'static [u8])
     };
-    let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
     let mut fonts = FontDefinitions::default();
-    fonts.font_data.insert("segoe".to_owned(), FontData::from_static(bytes));
-    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-        family.insert(0, "segoe".to_owned());
+    if let Some(bytes) = load(r"C:\Windows\Fonts\segoeui.ttf") {
+        fonts.font_data.insert("body".to_owned(), FontData::from_static(bytes));
     }
+    if let Some(bytes) = load(r"C:\Windows\Fonts\bahnschrift.ttf") {
+        fonts
+            .font_data
+            .insert("display".to_owned(), FontData::from_static(bytes));
+    }
+    if let Some(bytes) = load(r"C:\Windows\Fonts\consola.ttf") {
+        fonts.font_data.insert("mono".to_owned(), FontData::from_static(bytes));
+    }
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
+        family.insert(0, "body".to_owned());
+        family.insert(1, "display".to_owned());
+    }
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+        family.insert(0, "mono".to_owned());
+    }
+    fonts.families.insert(
+        FontFamily::Name(Arc::from("display")),
+        vec!["display".to_owned(), "body".to_owned()],
+    );
+    fonts.families.insert(
+        FontFamily::Name(Arc::from("body")),
+        vec!["body".to_owned(), "display".to_owned()],
+    );
     ctx.set_fonts(fonts);
 }
 
-/// A rounded card with a thin border.
+/// Engraved face for titles, numerals, timecodes and channel markings.
+pub fn display_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(Arc::from("display")))
+}
+
+/// Reading face for ordinary text.
+pub fn body_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(Arc::from("body")))
+}
+
+/// A panel of the console: square-ish, with a visible edge, never a floating soft blob.
 pub fn frame_card() -> egui::Frame {
     egui::Frame::none()
         .fill(c_card())
         .stroke(Stroke::new(1.0_f32, c_border()))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(16.0, 12.0))
+        .rounding(Rounding::same(10.0))
+        .inner_margin(Margin::symmetric(18.0, 14.0))
 }
 
-/// A sound row card: quietly tinted while it is playing.
+/// A channel strip: a sound row that lights up when the signal is present.
 pub fn sound_card(playing: bool) -> egui::Frame {
     egui::Frame::none()
-        .fill(if playing { c_accent_fill() } else { c_card() })
-        .stroke(Stroke::new(1.0_f32, if playing { c_accent_dim() } else { c_border() }))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(15.0, 11.0))
+        .fill(if playing { c_accent_fill() } else { Color32::TRANSPARENT })
+        .stroke(if playing {
+            Stroke::new(1.0_f32, c_accent_dim())
+        } else {
+            Stroke::NONE
+        })
+        .rounding(Rounding::same(if playing { 6.0 } else { 0.0 }))
+        .inner_margin(Margin::symmetric(14.0, 10.0))
 }
 
-/// A sound tile card: loudly tinted while it is playing.
+/// Larger touch pad, used for grids of sounds.
 pub fn tile_card(playing: bool) -> egui::Frame {
     egui::Frame::none()
         .fill(if playing { c_accent_fill() } else { c_card() })
         .stroke(Stroke::new(1.0_f32, if playing { c_accent() } else { c_border() }))
-        .rounding(Rounding::same(20.0))
+        .rounding(Rounding::same(12.0))
         .inner_margin(Margin::symmetric(15.0, 13.0))
 }
 
-/// A right-hand control-deck card.
+/// The player deck: a raised module rather than a card.
 pub fn deck_card() -> egui::Frame {
     egui::Frame::none()
         .fill(c_card())
         .stroke(Stroke::new(1.0_f32, c_border()))
-        .rounding(Rounding::same(20.0))
-        .inner_margin(Margin::symmetric(16.0, 13.0))
+        .rounding(Rounding::same(10.0))
+        .inner_margin(Margin::symmetric(16.0, 12.0))
 }
 
-/// A soft inset field used for search and filters.
+/// A recessed well used for search and filters.
 pub fn inset() -> egui::Frame {
     egui::Frame::none()
         .fill(c_input_bg())
         .stroke(Stroke::new(1.0_f32, c_border()))
-        .rounding(Rounding::same(6.0))
+        .rounding(Rounding::same(4.0))
         .inner_margin(Margin::symmetric(13.0, 7.0))
 }
 
-/// Smaller section title used inside the settings page.
+/// A section label with a hairline rule underneath — a panel engraving, not a shouty eyebrow.
 pub fn section_title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(13.0).strong().color(c_accent()));
+    let response = ui.label(RichText::new(text).size(13.0).strong().color(c_text_dim()));
+    if ui.is_rect_visible(response.rect) {
+        let y = response.rect.bottom() + 3.0;
+        ui.painter().line_segment(
+            [Pos2::new(response.rect.left(), y), Pos2::new(response.rect.right(), y)],
+            Stroke::new(1.0_f32, c_border()),
+        );
+    }
+    ui.add_space(5.0);
 }
 
 // ---- Text buttons ----------------------------------------------------------------------------
@@ -450,60 +498,69 @@ pub fn hover_glow(ui: &Ui, rect: Rect, color: Color32, amount: f32) {
     );
 }
 
-/// Filled amber call-to-action button.
+/// The amber "on air" control. Dark lettering on signal amber, sharp 6 px corners.
 pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
     let id = ui.next_auto_id();
     let response = ui.add(
-        egui::Button::new(RichText::new(text).color(c_bg()).strong())
+        egui::Button::new(RichText::new(text).color(c_input_bg()).strong())
             .fill(c_accent())
             .stroke(Stroke::NONE)
-            .rounding(Rounding::same(12.0)),
+            .rounding(Rounding::same(6.0)),
     );
     let anim = hover_anim(ui, id, response.hovered());
     hover_glow(ui, response.rect, c_accent_hover(), anim);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Outlined neutral button.
+/// An unlit control: raised, outlined, square-cornered.
 pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
     let id = ui.next_auto_id();
     let response = ui.add(
         egui::Button::new(RichText::new(text).color(c_text()))
             .fill(c_card_hover())
             .stroke(Stroke::new(1.0_f32, c_border()))
-            .rounding(Rounding::same(12.0)),
+            .rounding(Rounding::same(6.0)),
     );
     let anim = hover_anim(ui, id, response.hovered());
-    hover_glow(ui, response.rect, c_accent(), anim * 0.55);
+    hover_glow(ui, response.rect, c_accent(), anim * 0.45);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Red-tinted button for destructive actions.
+/// A guarded control, kept visually separate from the normal signal colours.
 pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
     let id = ui.next_auto_id();
     let response = ui.add(
         egui::Button::new(RichText::new(text).color(c_danger()).strong())
-            .fill(Color32::from_rgb(0x3B, 0x1B, 0x1B))
-            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x6B, 0x2B, 0x2B)))
-            .rounding(Rounding::same(12.0)),
+            .fill(with_alpha(c_danger(), 0.12))
+            .stroke(Stroke::new(1.0_f32, with_alpha(c_danger(), 0.45)))
+            .rounding(Rounding::same(6.0)),
     );
     let anim = hover_anim(ui, id, response.hovered());
-    hover_glow(ui, response.rect, c_danger(), anim * 0.7);
+    hover_glow(ui, response.rect, c_danger(), anim * 0.6);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Pill-shaped label that can be clicked (used for hotkeys).
+/// A clickable keycap (hotkeys, modes) instead of a web-style pill.
 pub fn chip(ui: &mut Ui, text: &str, color: Color32, filled: bool) -> Response {
-    let fill = if filled { c_accent_fill() } else { Color32::TRANSPARENT };
-    let border = if filled { color } else { c_border() };
-    ui.add(
+    let response = ui.add(
         egui::Button::new(RichText::new(text).size(12.5).color(color))
-            .fill(fill)
-            .stroke(Stroke::new(1.0_f32, border))
-            .rounding(Rounding::same(20.0))
-            .min_size(vec2(0.0, 26.0)),
-    )
-    .on_hover_cursor(CursorIcon::PointingHand)
+            .fill(if filled { with_alpha(color, 0.16) } else { c_input_bg() })
+            .stroke(Stroke::new(1.0_f32, if filled { color } else { c_border() }))
+            .rounding(Rounding::same(4.0))
+            .min_size(vec2(0.0, 25.0)),
+    );
+    if ui.is_rect_visible(response.rect) {
+        // The darker bottom edge gives the keycap a little thickness.
+        let r = response.rect;
+        ui.painter().line_segment(
+            [
+                Pos2::new(r.left() + 3.0, r.bottom() - 1.0),
+                Pos2::new(r.right() - 3.0, r.bottom() - 1.0),
+            ],
+            Stroke::new(1.0_f32, with_alpha(c_border(), 0.8)),
+        );
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// Compact slider painted by hand.
@@ -537,21 +594,36 @@ pub fn range_slider(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusiv
     }
 
     let frac = ((*value - min) / span).clamp(0.0, 1.0);
-    let rail = Rect::from_center_size(rect.center(), vec2(rect.width(), 6.0));
-    ui.painter().rect_filled(rail, 3.0, c_border());
+    let rail = Rect::from_center_size(rect.center(), vec2(rect.width(), 5.0));
+    ui.painter().rect_filled(rail, Rounding::same(2.0), c_input_bg());
+    ui.painter()
+        .rect_stroke(rail, Rounding::same(2.0), Stroke::new(1.0_f32, c_border()));
     let filled = Rect::from_min_size(rail.min, vec2(rail.width() * frac, rail.height()));
-    ui.painter().rect_filled(filled, 3.0, c_accent());
+    ui.painter().rect_filled(
+        filled,
+        Rounding::same(2.0),
+        if enabled { c_accent() } else { c_text_faint() },
+    );
 
-    // The handle is a solid dark circle with a light rim. It is clamped inside the widget, so it
-    // never reaches over the label that follows the slider.
-    let radius = (height / 2.0 - 1.0).clamp(4.0, 7.0);
-    let center_x = (rail.left() + rail.width() * frac).clamp(rect.left() + radius, rect.right() - radius);
-    let center = Pos2::new(center_x, rect.center().y);
-    ui.painter().circle_filled(center, radius, Color32::BLACK);
-    ui.painter().circle_stroke(
-        center,
-        radius,
-        Stroke::new(1.4_f32, if response.hovered() { c_accent() } else { c_text_dim() }),
+    // A fader cap: a small rectangle with a centre groove, clamped inside the widget so it can
+    // never cover the label that follows the slider.
+    let cap_w = 12.0;
+    let cap_h = 16.0;
+    let x = (rail.left() + rail.width() * frac).clamp(rect.left() + cap_w / 2.0, rect.right() - cap_w / 2.0);
+    let cap = Rect::from_center_size(Pos2::new(x, rect.center().y), vec2(cap_w, cap_h));
+    ui.painter().rect_filled(cap, Rounding::same(3.0), c_card_hover());
+    ui.painter().rect_stroke(
+        cap,
+        Rounding::same(3.0),
+        Stroke::new(1.2_f32, if response.hovered() { c_accent() } else { c_text_dim() }),
+    );
+    let groove_y = cap.center().y;
+    ui.painter().line_segment(
+        [
+            Pos2::new(cap.left() + 3.0, groove_y),
+            Pos2::new(cap.right() - 3.0, groove_y),
+        ],
+        Stroke::new(1.0_f32, c_text_faint()),
     );
     response
 }
@@ -884,9 +956,9 @@ pub fn paint_icon(p: &egui::Painter, icon: Icon, c: Pos2, s: f32, color: Color32
     }
 }
 
-/// Brand mark for the rail: the VibeDrop pulse on a rounded blue tile.
+/// Brand mark for the rail: the VibeDrop pulse etched into an amber signal plate.
 pub fn brand_mark(p: &egui::Painter, rect: Rect) {
-    p.rect_filled(rect, Rounding::same(rect.width() * 0.32), c_accent());
+    p.rect_filled(rect, Rounding::same(4.0), c_accent());
     let w = rect.width();
     let h = rect.height();
     // A single heartbeat line, drawn as a stroked polyline.
@@ -903,7 +975,7 @@ pub fn brand_mark(p: &egui::Painter, rect: Rect) {
         .iter()
         .map(|(x, y)| Pos2::new(rect.center().x + x * w, rect.center().y + y * h))
         .collect();
-    p.add(Shape::line(line, Stroke::new((w * 0.085).max(1.8), Color32::WHITE)));
+    p.add(Shape::line(line, Stroke::new((w * 0.085).max(1.8), c_input_bg())));
 }
 
 /// Rail navigation button with icon and tiny label.
@@ -913,10 +985,10 @@ pub fn rail_button(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Resp
         let hovered = resp.hovered();
         let p = ui.painter();
         if selected {
-            p.rect_filled(rect, Rounding::same(18.0), c_accent_fill());
-            p.rect_stroke(rect, Rounding::same(18.0), Stroke::new(1.0_f32, c_accent_dim()));
+            p.rect_filled(rect, Rounding::same(4.0), c_accent_fill());
+            p.rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0_f32, c_accent_dim()));
         } else if hovered {
-            p.rect_filled(rect, Rounding::same(18.0), c_card());
+            p.rect_filled(rect, Rounding::same(4.0), c_card());
         }
         let color = if selected {
             c_accent()
@@ -943,7 +1015,7 @@ pub fn toolbar_button(ui: &mut Ui, icon: Icon, tip: &str) -> Response {
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();
         if hovered {
-            ui.painter().rect_filled(rect, Rounding::same(6.0), c_card_hover());
+            ui.painter().rect_filled(rect, Rounding::same(4.0), c_card_hover());
         }
         let color = if hovered { c_accent() } else { c_text_dim() };
         paint_icon(ui.painter(), icon, rect.center(), 18.0, color);
@@ -957,7 +1029,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, active: bool) -> Response
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();
         if hovered {
-            ui.painter().rect_filled(rect, Rounding::same(8.0), c_card_hover());
+            ui.painter().rect_filled(rect, Rounding::same(4.0), c_card_hover());
         }
         let color = if active {
             c_accent()
@@ -982,7 +1054,7 @@ pub fn round_button(ui: &mut Ui, icon: Icon, diameter: f32, primary: bool, enabl
         } else if primary {
             (
                 if hovered { c_accent_hover() } else { c_accent() },
-                c_bg(),
+                c_input_bg(),
                 Stroke::NONE,
             )
         } else {
@@ -992,7 +1064,8 @@ pub fn round_button(ui: &mut Ui, icon: Icon, diameter: f32, primary: bool, enabl
                 Stroke::new(1.0_f32, if hovered { c_accent() } else { c_border() }),
             )
         };
-        ui.painter().circle(rect.center(), diameter / 2.0, bg, stroke);
+        ui.painter().rect_filled(rect, Rounding::same(5.0), bg);
+        ui.painter().rect_stroke(rect, Rounding::same(5.0), stroke);
         paint_icon(ui.painter(), icon, rect.center(), diameter * 0.5, fg);
     }
     if enabled {
@@ -1012,37 +1085,38 @@ pub fn nav_item(ui: &mut Ui, icon: Icon, label: &str, selected: bool, show_label
         let anim = hover_anim(ui, id, hovered);
         let p = ui.painter();
         if selected {
-            p.rect_filled(rect, Rounding::same(10.0), c_accent_fill());
+            p.rect_filled(rect, Rounding::same(4.0), c_card());
+            p.rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0_f32, c_border()));
             p.rect_filled(
                 Rect::from_min_max(
-                    Pos2::new(rect.left(), rect.top() + 9.0),
-                    Pos2::new(rect.left() + 3.0, rect.bottom() - 9.0),
+                    Pos2::new(rect.left(), rect.top() + 7.0),
+                    Pos2::new(rect.left() + 3.0, rect.bottom() - 7.0),
                 ),
-                Rounding::same(2.0),
+                Rounding::same(1.0),
                 c_accent(),
             );
         } else if anim > 0.01 {
-            p.rect_filled(rect, Rounding::same(10.0), with_alpha(c_card(), anim));
+            p.rect_filled(rect, Rounding::same(4.0), with_alpha(c_card(), anim));
         }
-        let color = if selected {
-            c_accent()
-        } else if hovered {
-            c_text()
-        } else {
-            c_text_dim()
-        };
+        let color = if selected || hovered { c_text() } else { c_text_dim() };
         let icon_x = if show_label {
             rect.left() + 24.0
         } else {
             rect.center().x
         };
-        paint_icon(p, icon, Pos2::new(icon_x, rect.center().y), 20.0, color);
+        paint_icon(
+            p,
+            icon,
+            Pos2::new(icon_x, rect.center().y),
+            20.0,
+            if selected { c_accent() } else { color },
+        );
         if show_label {
             p.text(
                 Pos2::new(rect.left() + 48.0, rect.center().y),
                 Align2::LEFT_CENTER,
                 label,
-                FontId::new(15.0, FontFamily::Proportional),
+                body_font(14.5),
                 color,
             );
         }
@@ -1062,24 +1136,24 @@ pub fn nav_pill(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Respons
         let hovered = resp.hovered();
         let p = ui.painter();
         if selected {
-            p.rect_filled(rect, Rounding::same(14.0), c_accent_fill());
-            p.rect_stroke(rect, Rounding::same(14.0), Stroke::new(1.0_f32, c_accent_dim()));
+            p.rect_filled(rect, Rounding::same(4.0), c_card());
+            p.rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0_f32, c_accent_dim()));
         } else if hovered {
-            p.rect_filled(rect, Rounding::same(14.0), c_card());
+            p.rect_filled(rect, Rounding::same(4.0), c_card());
         }
-        let color = if selected {
-            c_accent()
-        } else if hovered {
-            c_text()
-        } else {
-            c_text_dim()
-        };
-        paint_icon(p, icon, Pos2::new(rect.left() + 21.0, rect.center().y), 17.0, color);
+        let color = if selected || hovered { c_text() } else { c_text_dim() };
+        paint_icon(
+            p,
+            icon,
+            Pos2::new(rect.left() + 21.0, rect.center().y),
+            17.0,
+            if selected { c_accent() } else { color },
+        );
         p.text(
             Pos2::new(rect.left() + 37.0, rect.center().y),
             Align2::LEFT_CENTER,
             label,
-            FontId::new(14.5, FontFamily::Proportional),
+            body_font(14.5),
             color,
         );
     }
