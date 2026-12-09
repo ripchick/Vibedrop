@@ -103,18 +103,14 @@ fn version_of(program: &Path, args: &[&str]) -> Option<String> {
 
 /// Returns true when `name` exists as a file (or as `name.exe` when `name` has no extension).
 fn is_program(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
+    #[cfg(not(windows))]
+    let ok = path.is_file();
     #[cfg(windows)]
-    {
+    let ok = path.is_file() && {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         matches!(ext.to_ascii_lowercase().as_str(), "exe" | "cmd" | "bat" | "com" | "ps1")
-    }
-    #[cfg(not(windows))]
-    {
-        true
-    }
+    };
+    ok
 }
 
 fn in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {
