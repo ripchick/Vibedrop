@@ -41,11 +41,10 @@ pub struct DownloadJob {
     pub title: String,
     pub artist: String,
     pub duration_secs: f64,
+    /// When present, download this exact public YouTube/SoundCloud result instead of searching.
+    pub source_url: Option<String>,
     /// Final MP3 path: `<music_dir>/<track_id>.mp3`.
     pub dest: PathBuf,
-    /// The page the track comes from. When it is set, that page is downloaded directly instead
-    /// of searching for the title (used for SoundCloud, YouTube and direct links).
-    pub source_url: Option<String>,
 }
 
 impl DownloadJob {
@@ -55,16 +54,8 @@ impl DownloadJob {
             title: track.title.clone(),
             artist: track.artist.clone(),
             duration_secs: track.duration_secs,
+            source_url: track.source_url.clone(),
             dest,
-            source_url: None,
-        }
-    }
-
-    /// A job that downloads exactly one page.
-    pub fn from_url(track: &MusicTrack, dest: PathBuf, source_url: String) -> DownloadJob {
-        DownloadJob {
-            source_url: Some(source_url),
-            ..DownloadJob::from_track(track, dest)
         }
     }
 
@@ -80,12 +71,130 @@ impl DownloadJob {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnlineTrack {
+    pub title: String,
+    pub artist: String,
+    pub duration_secs: Option<f64>,
+    pub source: &'static str,
+    pub url: String,
+}
+
+/// Search the two supported public audio catalogs through yt-dlp. Search runs off the UI thread
+/// and returns only source pages that the direct downloader knows how to handle.
+pub fn search_online(query: &str, tools: &Tools) -> Result<Vec<OnlineTrack>, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let yt_dlp = tools
+        .yt_dlp
+        .as_deref()
+        .ok_or_else(|| "yt-dlp was not found. Set its path in Music settings.".to_string())?;
+    let cancel = AtomicBool::new(false);
+    let current = tools::new_running_child();
+    let mut results = Vec::new();
+    for (source, prefix) in [("SoundCloud", "scsearch5:"), ("YouTube", "ytsearch5:")] {
+        let args: Vec<OsString> = vec![
+            "--ignore-config".into(),
+            "--no-warnings".into(),
+            "--flat-playlist".into(),
+            "--dump-json".into(),
+            format!("{prefix}{query}").into(),
+        ];
+        let result = tools::run_capture(yt_dlp, &args, Duration::from_secs(35), &cancel, &current)?;
+        if result.timed_out {
+            tracing::warn!("music: {source} search timed out");
+            continue;
+        }
+        if !result.success() {
+            tracing::warn!("music: {source} search failed: {}", result.error_tail());
+            continue;
+        }
+        for line in result.stdout.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            if let Some(track) = online_track_from_json(&value, source) {
+                if !results.iter().any(|existing: &OnlineTrack| existing.url == track.url) {
+                    results.push(track);
+                }
+            }
+            if results.iter().filter(|track| track.source == source).count() >= 5 {
+                break;
+            }
+        }
+    }
+    if results.is_empty() {
+        return Err("No YouTube or SoundCloud results were found. Check yt-dlp and try another query.".to_string());
+    }
+    Ok(results)
+}
+
+fn online_track_from_json(value: &serde_json::Value, source: &'static str) -> Option<OnlineTrack> {
+    let title = value.get("title").and_then(|item| item.as_str())?.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let mut url = value
+        .get("webpage_url")
+        .or_else(|| value.get("original_url"))
+        .or_else(|| value.get("url"))
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .to_string();
+    if source == "YouTube" && !url.starts_with("http") {
+        if let Some(id) = value.get("id").and_then(|item| item.as_str()) {
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+                url = format!("https://www.youtube.com/watch?v={id}");
+            }
+        }
+    }
+    if !is_supported_source_url(&url, source) {
+        return None;
+    }
+    let artist = ["artist", "uploader", "channel", "creator"]
+        .iter()
+        .find_map(|key| value.get(*key).and_then(|item| item.as_str()))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let duration_secs = value
+        .get("duration")
+        .and_then(|item| item.as_f64())
+        .filter(|duration| duration.is_finite() && *duration > 0.0);
+    Some(OnlineTrack {
+        title: title.to_string(),
+        artist,
+        duration_secs,
+        source,
+        url,
+    })
+}
+
+fn is_supported_source_url(url: &str, source: &str) -> bool {
+    let Ok(url) = url::Url::parse(url) else { return false };
+    if url.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = url.host_str() else { return false };
+    match source {
+        "YouTube" => matches!(
+            host,
+            "youtube.com" | "www.youtube.com" | "music.youtube.com" | "youtu.be"
+        ),
+        "SoundCloud" => matches!(
+            host,
+            "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com" | "on.soundcloud.com"
+        ),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     SoundCloud,
     YouTube,
-    /// The track comes from a given page (SoundCloud, YouTube, a direct link).
-    Direct,
 }
 
 impl Stage {
@@ -93,7 +202,6 @@ impl Stage {
         match self {
             Stage::SoundCloud => "SoundCloud",
             Stage::YouTube => "YouTube",
-            Stage::Direct => "the link",
         }
     }
 }
@@ -298,35 +406,34 @@ fn run_job(
     cleanup_track_files(dest_dir, &job.track_id);
 
     let query = job.query();
-    if query.trim().is_empty() && job.source_url.is_none() {
+    if query.trim().is_empty() {
         return DownloadResult::Failed("The track has no title to search for.".to_string());
     }
 
-    // A track that comes from a known page is downloaded from there, without searching.
-    if let Some(url) = job.source_url.as_deref().filter(|u| !u.trim().is_empty()) {
+    if let Some(source_url) = job.source_url.as_deref() {
+        let Some(stage) = stage_for_url(source_url) else {
+            return DownloadResult::Failed("Only public YouTube and SoundCloud links can be downloaded.".to_string());
+        };
+        if cancel.load(Ordering::SeqCst) {
+            return DownloadResult::Cancelled;
+        }
         let _ = events.send(DownloadEvent::Started {
             track_id: job.track_id.clone(),
-            stage: Stage::Direct,
+            stage,
         });
         let candidate = Candidate {
-            webpage_url: url.to_string(),
+            webpage_url: source_url.to_string(),
             duration_secs: (job.duration_secs > 0.0).then_some(job.duration_secs),
             title: job.title.clone(),
         };
-        return match download_candidate(job, Stage::Direct, &candidate, dest_dir, yt_dlp, tools, cancel, current) {
+        return match download_candidate(job, stage, candidate, dest_dir, yt_dlp, tools, cancel, current) {
             Ok(downloaded) => DownloadResult::Ready(downloaded),
             Err(AttemptError::Cancelled) => DownloadResult::Cancelled,
-            Err(e) => {
+            Err(AttemptError::Failed(error)) | Err(AttemptError::NoMatch(error)) => {
                 cleanup_track_files(dest_dir, &job.track_id);
-                DownloadResult::Failed(match e {
-                    AttemptError::Failed(why) => why,
-                    AttemptError::NoMatch(why) => why,
-                    AttemptError::Cancelled => "the download was cancelled".to_string(),
-                    AttemptError::DurationMismatch { found, target, limit } => format!(
-                        "the track is {found:.0} s long, the link says {target:.0} s (allowed difference {limit:.0} s)"
-                    ),
-                })
+                DownloadResult::Failed(error)
             }
+            Err(AttemptError::DurationMismatch { .. }) => unreachable!("direct downloads do not compare durations"),
         };
     }
 
@@ -402,32 +509,30 @@ fn attempt(
             "the result has no duration to compare".to_string(),
         ));
     }
-    tracing::info!(
-        "music: {} matched \"{}\" on {} ({} s)",
-        job.title,
-        candidate.title,
-        stage.label(),
-        candidate
-            .duration_secs
-            .map(|d| format!("{d:.0}"))
-            .unwrap_or_else(|| "?".to_string())
-    );
-
-    download_candidate(job, stage, &candidate, dest_dir, yt_dlp, tools, cancel, current)
+    download_candidate(job, stage, candidate, dest_dir, yt_dlp, tools, cancel, current)
 }
 
-/// Download the page of a candidate and convert it to MP3.
 #[allow(clippy::too_many_arguments)]
 fn download_candidate(
     job: &DownloadJob,
     stage: Stage,
-    candidate: &Candidate,
+    candidate: Candidate,
     dest_dir: &Path,
     yt_dlp: &Path,
     tools: &Tools,
     cancel: &AtomicBool,
     current: &RunningChild,
 ) -> Result<DownloadedTrack, AttemptError> {
+    tracing::info!(
+        "music: downloading \"{}\" from {} ({} s)",
+        candidate.title,
+        stage.label(),
+        candidate
+            .duration_secs
+            .map(|duration| format!("{duration:.0}"))
+            .unwrap_or_else(|| "?".to_string())
+    );
+
     let template = format!("{}.%(ext)s", job.dest.with_extension("").display());
     let mut args: Vec<OsString> = vec![
         "--ignore-config".into(),
@@ -443,6 +548,11 @@ fn download_candidate(
         "3".into(),
         "--socket-timeout".into(),
         "25".into(),
+        // Keep real artwork: yt-dlp writes `<track-id>.jpg` next to the MP3 and the Music UI
+        // resolves it as this album's cover.
+        "--write-thumbnail".into(),
+        "--convert-thumbnails".into(),
+        "jpg".into(),
         "-f".into(),
         "bestaudio/best".into(),
         "-x".into(),
@@ -477,9 +587,21 @@ fn download_candidate(
     Ok(DownloadedTrack {
         path,
         source: stage.label().to_string(),
-        source_url: candidate.webpage_url.clone(),
+        source_url: candidate.webpage_url,
         duration_secs: candidate.duration_secs,
     })
+}
+
+fn stage_for_url(url: &str) -> Option<Stage> {
+    let parsed = url::Url::parse(url).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    match parsed.host_str()? {
+        "youtube.com" | "www.youtube.com" | "music.youtube.com" | "youtu.be" => Some(Stage::YouTube),
+        "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com" | "on.soundcloud.com" => Some(Stage::SoundCloud),
+        _ => None,
+    }
 }
 
 fn search_one(
@@ -605,8 +727,8 @@ mod tests {
             title: "Come Together - Remastered 2009".to_string(),
             artist: "The Beatles".to_string(),
             duration_secs: 259.946,
-            dest: PathBuf::from("music/abc.mp3"),
             source_url: None,
+            dest: PathBuf::from("music/abc.mp3"),
         }
     }
 
@@ -620,6 +742,43 @@ mod tests {
         assert!((259.946_f64 - 250.0).abs() < SOUNDCLOUD_TOLERANCE);
         assert!((259.946_f64 - 280.0).abs() > SOUNDCLOUD_TOLERANCE);
         assert!((259.946_f64 - 275.0).abs() < YOUTUBE_TOLERANCE);
+    }
+
+    #[test]
+    fn online_results_accept_only_the_requested_public_provider() {
+        let youtube = serde_json::json!({
+            "id": "abc_123",
+            "title": "Song title",
+            "channel": "Artist",
+            "duration": 181.0,
+            "webpage_url": "https://www.youtube.com/watch?v=abc_123"
+        });
+        let result = online_track_from_json(&youtube, "YouTube").unwrap();
+        assert_eq!(result.title, "Song title");
+        assert_eq!(result.artist, "Artist");
+        assert_eq!(result.duration_secs, Some(181.0));
+        assert!(online_track_from_json(&youtube, "SoundCloud").is_none());
+
+        let soundcloud = serde_json::json!({
+            "title": "Another song",
+            "uploader": "Uploader",
+            "url": "https://soundcloud.com/uploader/another-song"
+        });
+        assert_eq!(
+            online_track_from_json(&soundcloud, "SoundCloud").unwrap().source,
+            "SoundCloud"
+        );
+    }
+
+    #[test]
+    fn direct_download_urls_are_limited_to_https_youtube_and_soundcloud() {
+        assert_eq!(stage_for_url("https://youtu.be/abc123"), Some(Stage::YouTube));
+        assert_eq!(
+            stage_for_url("https://soundcloud.com/artist/song"),
+            Some(Stage::SoundCloud)
+        );
+        assert_eq!(stage_for_url("http://soundcloud.com/artist/song"), None);
+        assert_eq!(stage_for_url("https://example.com/song"), None);
     }
 
     #[test]

@@ -71,34 +71,14 @@ impl PlaybackState {
     }
 }
 
-/// Base time the engine may take to decode a track before the player reports a failure.
-///
-/// The engine decodes the whole file before it starts playing, so a long track needs more time
-/// than a short one. The limit therefore grows with the length of the track (see
-/// [`loading_timeout`]).
+/// How long the engine may take to decode a long track before the player reports a failure.
 const LOADING_TIMEOUT: Duration = Duration::from_secs(45);
-
-/// How long the engine may take to decode a track of `duration_secs`.
-///
-/// Decoding is roughly proportional to the length of the track, so a fixed limit would kill
-/// long tracks (and report a misleading "could not be decoded" error) while they are still
-/// being decoded normally.
-fn loading_timeout(duration_secs: f64) -> Duration {
-    let extra = if duration_secs.is_finite() {
-        duration_secs.clamp(0.0, 600.0)
-    } else {
-        0.0
-    };
-    LOADING_TIMEOUT + Duration::from_secs_f64(extra)
-}
 
 pub struct MusicPlayer {
     album_id: Option<String>,
     queue: Vec<String>,
     index: usize,
     repeat: RepeatMode,
-    /// Play the queue in a random order.
-    shuffle: bool,
     state: PlaybackState,
     current: Option<String>,
     sound_id: String,
@@ -110,6 +90,8 @@ pub struct MusicPlayer {
     last_total: f64,
     loading_since: Option<Instant>,
     error: Option<String>,
+    /// Shuffle order (queue is shuffled in place, keeping the current track first when enabled).
+    shuffle: bool,
 }
 
 impl Default for MusicPlayer {
@@ -119,7 +101,6 @@ impl Default for MusicPlayer {
             queue: Vec::new(),
             index: 0,
             repeat: RepeatMode::Off,
-            shuffle: false,
             state: PlaybackState::Idle,
             current: None,
             sound_id: String::new(),
@@ -129,6 +110,7 @@ impl Default for MusicPlayer {
             last_total: 0.0,
             loading_since: None,
             error: None,
+            shuffle: false,
         }
     }
 }
@@ -156,52 +138,6 @@ impl MusicPlayer {
 
     pub fn cycle_repeat(&mut self) {
         self.repeat = self.repeat.next();
-    }
-
-    pub fn shuffle(&self) -> bool {
-        self.shuffle
-    }
-
-    /// Toggle random order. The current track stays first so playback is not interrupted.
-    pub fn toggle_shuffle(&mut self) {
-        self.shuffle = !self.shuffle;
-        self.reshuffle();
-    }
-
-    fn shuffled_ids(&self, ids: &mut [String]) {
-        if !self.shuffle || ids.len() < 2 {
-            return;
-        }
-        let mut seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos() as u64 ^ d.as_secs())
-            .unwrap_or(1)
-            .max(1);
-        for i in (1..ids.len()).rev() {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            let j = (seed as usize) % (i + 1);
-            ids.swap(i, j);
-        }
-    }
-
-    /// Rebuild the order after the user toggles shuffle mid-album.
-    fn reshuffle(&mut self) {
-        if self.queue.is_empty() {
-            return;
-        }
-        let mut ids: Vec<String> = self.queue.clone();
-        let current = self.queue.get(self.index).cloned();
-        if let Some(id) = &current {
-            ids.retain(|x| x != id);
-        }
-        self.shuffled_ids(&mut ids);
-        if let Some(id) = current {
-            ids.insert(0, id);
-            self.index = 0;
-        }
-        self.queue = ids;
     }
 
     pub fn error(&self) -> Option<&str> {
@@ -246,9 +182,7 @@ impl MusicPlayer {
         }
         let Some(album) = library.get(album_id) else { return };
         self.album_id = Some(album_id.to_string());
-        let mut ids: Vec<String> = album.tracks.iter().map(|t| t.id.clone()).collect();
-        self.shuffled_ids(&mut ids);
-        self.queue = ids;
+        self.queue = album.tracks.iter().map(|t| t.id.clone()).collect();
         self.index = 0;
         self.state = PlaybackState::Idle;
         self.current = None;
@@ -274,17 +208,8 @@ impl MusicPlayer {
         }
         self.stop_sound(engine);
         self.album_id = Some(album_id.to_string());
-        let mut ids: Vec<String> = album.tracks.iter().map(|t| t.id.clone()).collect();
-        self.shuffled_ids(&mut ids);
-        let index = if self.shuffle {
-            ids.iter()
-                .position(|id| id == &album.tracks[start_index.min(album.tracks.len() - 1)].id)
-                .unwrap_or(0)
-        } else {
-            start_index.min(ids.len() - 1)
-        };
-        self.queue = ids;
-        self.index = index;
+        self.queue = album.tracks.iter().map(|t| t.id.clone()).collect();
+        self.index = start_index.min(self.queue.len() - 1);
         self.current = None;
         self.pending_seek_secs = None;
         self.resume_secs = None;
@@ -428,6 +353,148 @@ impl MusicPlayer {
         }
     }
 
+    /// Whether shuffle is on.
+    pub fn shuffle(&self) -> bool {
+        self.shuffle
+    }
+
+    /// Enable/disable shuffle. When enabling, shuffle the remaining queue in place keeping the
+    /// current track first. Restore a snapshot to return to original order.
+    pub fn set_shuffle(&mut self, on: bool) {
+        if self.shuffle == on {
+            return;
+        }
+        self.shuffle = on;
+        if on {
+            self.shuffle_remaining();
+        }
+    }
+
+    pub fn toggle_shuffle(&mut self) {
+        self.set_shuffle(!self.shuffle);
+    }
+
+    fn shuffle_remaining(&mut self) {
+        let start = if self.queue.is_empty() {
+            0
+        } else {
+            (self.index + 1).min(self.queue.len())
+        };
+        let tail_len = self.queue.len().saturating_sub(start);
+        if tail_len < 2 {
+            return;
+        }
+        let mut state: u64 = (self.index as u64)
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let mut rng = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            state
+        };
+        let len = self.queue.len();
+        for i in (start + 1..len).rev() {
+            let j = start + (rng() % (i as u64 - start as u64 + 1)) as usize;
+            self.queue.swap(i, j);
+        }
+    }
+
+    /// Add a track to the end of the unified queue. Returns its queue position.
+    pub fn enqueue(&mut self, track_id: &str) -> usize {
+        self.queue.push(track_id.to_string());
+        self.queue.len() - 1
+    }
+
+    /// Add a track to play next.
+    pub fn enqueue_next(&mut self, track_id: &str) {
+        let at = (self.index + 1).min(self.queue.len());
+        self.queue.insert(at, track_id.to_string());
+    }
+
+    /// Add many tracks (drag-and-drop or from a playlist / different source).
+    pub fn enqueue_many<I: IntoIterator<Item = String>>(&mut self, ids: I) {
+        self.queue.extend(ids);
+    }
+
+    /// Remove a queue item by index.
+    pub fn remove_queue(&mut self, at: usize) -> Option<String> {
+        if at >= self.queue.len() {
+            return None;
+        }
+        let removed = self.queue.remove(at);
+        if at < self.index {
+            self.index = self.index.saturating_sub(1);
+        } else if at == self.index && self.index >= self.queue.len() {
+            self.index = self.queue.len().saturating_sub(1);
+        }
+        Some(removed)
+    }
+
+    /// Reorder a queue item (drag to reorder).
+    pub fn move_queue(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.queue.len() || to >= self.queue.len() || from == to {
+            return false;
+        }
+        let item = self.queue.remove(from);
+        self.queue.insert(to, item);
+        if from == self.index {
+            self.index = to;
+        } else if from < self.index && to >= self.index {
+            self.index -= 1;
+        } else if from > self.index && to <= self.index {
+            self.index += 1;
+        }
+        true
+    }
+
+    /// Snapshot of the queue (track ids) for persistence.
+    pub fn queue_snapshot(&self) -> Vec<String> {
+        self.queue.clone()
+    }
+
+    /// Current queue order.
+    pub fn queue_ids(&self) -> &[String] {
+        &self.queue
+    }
+
+    /// Replace the active queue with an explicit sequence (for custom playlists) and start at its first track.
+    pub fn play_queue(
+        &mut self,
+        ids: Vec<String>,
+        library: &MusicLibrary,
+        engine: &Engine,
+        settings: &Settings,
+    ) -> Result<(), String> {
+        if ids.is_empty() {
+            return Err("Nothing is queued.".to_string());
+        }
+        if self.state.is_active() {
+            self.stop(engine);
+        }
+        self.queue = ids;
+        self.index = 0;
+        self.shuffle = false;
+        self.start_current(library, engine, settings)
+    }
+
+    /// Restore a persisted queue; `index` clamped. Caller then starts playback.
+    pub fn restore_queue(&mut self, ids: Vec<String>, index: usize) {
+        self.queue = ids;
+        self.index = index.min(self.queue.len().saturating_sub(1));
+    }
+
+    /// Serialize a restorable queue snapshot to JSON.
+    pub fn queue_to_json(&self) -> String {
+        let repeat = match self.repeat {
+            RepeatMode::Off => "off",
+            RepeatMode::All => "all",
+            RepeatMode::One => "one",
+        };
+        serde_json::json!({ "ids": self.queue, "index": self.index, "shuffle": self.shuffle, "repeat": repeat })
+            .to_string()
+    }
+
     /// Start or resume the queue item at `index`.
     fn start_current(&mut self, library: &MusicLibrary, engine: &Engine, settings: &Settings) -> Result<(), String> {
         let Some(track_id) = self.queue.get(self.index).cloned() else {
@@ -491,10 +558,7 @@ impl MusicPlayer {
                     }
                     self.state = PlaybackState::Playing;
                     self.resume_secs = None;
-                } else if self
-                    .loading_since
-                    .is_some_and(|t| t.elapsed() > loading_timeout(self.last_total))
-                {
+                } else if self.loading_since.is_some_and(|t| t.elapsed() > LOADING_TIMEOUT) {
                     self.stop_sound(engine);
                     self.state = PlaybackState::Error;
                     self.error =
@@ -665,15 +729,5 @@ mod tests {
         assert_eq!(p.state(), PlaybackState::Idle);
         assert_eq!(p.time(), (0.0, 0.0));
         assert!(p.current().is_none());
-    }
-
-    #[test]
-    fn the_decoding_timeout_grows_with_the_track() {
-        let short = loading_timeout(30.0);
-        let long = loading_timeout(600.0);
-        assert!(long > short, "a long track needs more time to decode");
-        assert!(short >= LOADING_TIMEOUT, "the base limit is always granted");
-        assert_eq!(loading_timeout(f64::NAN), LOADING_TIMEOUT);
-        assert_eq!(loading_timeout(10_000.0), LOADING_TIMEOUT + Duration::from_secs(600));
     }
 }

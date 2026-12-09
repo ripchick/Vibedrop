@@ -1,18 +1,13 @@
-[package]
+﻿[package]
 name = "vibedrop"
-version = "0.21.0"
+version = "0.12.0"
 edition = "2021"
 description = "VibeDrop - a free open-source soundboard with dual audio output"
 license = "Apache-2.0"
-default-run = "vibedrop"
 
 [lib]
 name = "vibedrop"
 path = "src/lib.rs"
-
-[[bin]]
-name = "vibedrop"
-path = "src/main.rs"
 
 [dependencies]
 # Core (Part 1)
@@ -28,15 +23,13 @@ crossbeam-channel = "0.5"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"] }
 # Spotify Client Credentials uses HTTP Basic authentication.
 base64 = "0.22"
-# Album covers of the Music section (JPEG/PNG).
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
-# GUI, audio and system integration.
-#
-# Both renderers are compiled in: `wgpu` (Direct3D 12 on Windows, which also brings the
-# built-in WARP software rasteriser, so VibeDrop starts even without a graphics card) and
-# `glow` (OpenGL, the fallback for old machines).
-eframe = { version = "0.29", features = ["android-native-activity", "wgpu"] }
+# GUI, audio and system integration
+eframe = { version = "0.29", features = ["android-native-activity"] }
+egui_extras = { version = "0.29", default-features = false, features = ["file", "image", "http"] }
+# Feature unification only: `egui_extras` asks for `image` with no decoders enabled, and eframe
+# only enables PNG. Covers are usually JPEG/WebP, so enable those decoders for the whole graph.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 cpal = "0.15"
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "wav", "pcm", "isomp4", "aac", "alac"] }
 global-hotkey = "0.6"
@@ -44,20 +37,12 @@ percent-encoding = "2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
-winapi = { version = "0.3", features = ["fileapi", "handleapi", "winnt", "namedpipeapi", "winuser"] }
-# eframe does not turn on the Direct3D 12 backend by itself. Without it wgpu would only see
-# Vulkan/OpenGL on Windows, and the built-in WARP software rasteriser (which needs DX12) would
-# be unavailable — exactly the case when the graphics card is missing or broken.
-wgpu = { version = "22.1", default-features = false, features = ["dx12"] }
-# Blocks on the wgpu start-up check in main.rs.
-pollster = "0.4"
+winapi = { version = "0.3", features = ["fileapi", "handleapi", "winnt"] }
+windows = { version = "0.58", optional = true, features = ["Win32_Foundation", "Win32_System_Com", "Win32_Media_Audio", "Win32_System_Threading"] }
 
 # File dialogs exist on desktop only (rfd has no Android backend).
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = "0.15"
-# The tray icon (close the window into the tray instead of quitting).
-tray-icon = "0.19"
-muda = "0.15"
 
 [dev-dependencies]
 tempfile = "3"
@@ -70,3 +55,18 @@ strip = true
 
 [build-dependencies]
 winres = "0.1.12"
+
+[features]
+default = ["soundboard", "music", "visualizer", "lyrics", "volume-mixer"]
+soundboard = []
+music = []
+visualizer = []
+lyrics = []
+volume-mixer = ["windows"]
+
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[patch.crates-io]
+eframe = { path = "vendor/eframe" }

@@ -42,12 +42,19 @@ pub enum Instance {
     Forwarded,
 }
 
-fn ipc_addr() -> SocketAddr {
-    SocketAddr::from(([127, 0, 0, 1], 47653))
+/// Per-edition loopback IPC port so editions can run simultaneously without conflict.
+fn ipc_addr_for(edition: crate::edition::Edition) -> SocketAddr {
+    let base = 47653u16;
+    let offset = match edition {
+        crate::edition::Edition::Experimental => 0,
+        crate::edition::Edition::Tab => 1,
+        crate::edition::Edition::Music => 2,
+    };
+    SocketAddr::from(([127, 0, 0, 1], base.saturating_add(offset)))
 }
 
-fn send_to_running(message: &str) -> io::Result<()> {
-    let mut stream = TcpStream::connect_timeout(&ipc_addr(), Duration::from_millis(800))?;
+fn send_to_running_at(addr: SocketAddr, message: &str) -> io::Result<()> {
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(800))?;
     stream.set_read_timeout(Some(Duration::from_millis(1500)))?;
     stream.set_write_timeout(Some(Duration::from_millis(1500)))?;
     stream.write_all(message.as_bytes())?;
@@ -68,13 +75,19 @@ fn send_to_running(message: &str) -> io::Result<()> {
 /// Become the primary instance, or forward `message` (a protocol link, or a "show window" request)
 /// to the instance that already runs.
 pub fn acquire_instance(link: Option<&str>) -> Instance {
-    match TcpListener::bind(ipc_addr()) {
+    acquire_instance_edition(crate::edition::Edition::Experimental, link)
+}
+
+/// Single-instance per edition; distinct editions use distinct ports (simultaneous launch OK).
+pub fn acquire_instance_edition(edition: crate::edition::Edition, link: Option<&str>) -> Instance {
+    let addr = ipc_addr_for(edition);
+    match TcpListener::bind(addr) {
         Ok(listener) => Instance::Primary {
             listener: Some(listener),
         },
         Err(bind_err) => {
             tracing::info!("another instance may be running ({bind_err}); forwarding");
-            match send_to_running(link.unwrap_or(SHOW_MESSAGE)) {
+            match send_to_running_at(addr, link.unwrap_or(SHOW_MESSAGE)) {
                 Ok(()) => Instance::Forwarded,
                 Err(e) => {
                     tracing::warn!("could not reach a running instance: {e}");

@@ -1,16 +1,13 @@
-//! Visual identity of VibeDrop: a broadcast console in warm graphite.
+//! Central visual identity of VibeDrop: CLASSIC SOUNDBOARD (dark grey + blue).
 //!
-//! The palette is built around the job of the program: amber is "signal present" (playback),
-//! teal is "route live" (the microphone path), graphite is the equipment, paper is the lettering.
-//! Controls are drawn to read as physical parts of a desk — faders, keycaps, channel strips —
-//! rather than as a set of interchangeable web cards. Icons are painted with shapes so they
-//! never turn into tofu boxes on a machine without the right font.
+//! All colors live here. `apply` installs the palette into egui, and the helpers below draw
+//! buttons, cards and icons that match it. Icons are painted with shapes (not font glyphs), so
+//! they look the same on every machine and never turn into "tofu" boxes.
 
 use eframe::egui::{
     self, epaint::Shadow, vec2, Align2, Color32, CursorIcon, FontData, FontDefinitions, FontFamily, FontId, Margin,
     Pos2, Rect, Response, RichText, Rounding, Sense, Shape, Stroke, TextStyle, Ui,
 };
-use std::sync::Arc;
 
 // ---- Palette ---------------------------------------------------------------------------------
 
@@ -36,64 +33,105 @@ pub struct Palette {
     pub warning: Color32,
 }
 
-/// Warm graphite equipment with amber signal lamps.
+/// The VibeDrop hub identity: graphite surfaces and a restrained signal-green accent.
 const DARK: Palette = Palette {
-    bg: Color32::from_rgb(0x23, 0x22, 0x1F),
-    card: Color32::from_rgb(0x2E, 0x2D, 0x29),
-    card_hover: Color32::from_rgb(0x3A, 0x38, 0x33),
-    sidebar: Color32::from_rgb(0x1D, 0x1C, 0x1A),
-    input_bg: Color32::from_rgb(0x18, 0x18, 0x16),
-    accent: Color32::from_rgb(0xE6, 0xA9, 0x3C),
-    accent_hover: Color32::from_rgb(0xF5, 0xC2, 0x62),
-    accent_dim: Color32::from_rgb(0x8C, 0x66, 0x24),
-    accent_fill: Color32::from_rgb(0x4A, 0x38, 0x1E),
-    accent_alt: Color32::from_rgb(0x6C, 0xB9, 0xA8),
-    border: Color32::from_rgb(0x49, 0x46, 0x40),
-    text: Color32::from_rgb(0xF1, 0xEE, 0xE6),
-    text_dim: Color32::from_rgb(0xBA, 0xB6, 0xAD),
-    text_faint: Color32::from_rgb(0x87, 0x83, 0x7A),
-    danger: Color32::from_rgb(0xD9, 0x6F, 0x63),
-    warning: Color32::from_rgb(0xE6, 0xA9, 0x3C),
+    bg: Color32::from_rgb(0x11, 0x15, 0x1A),
+    card: Color32::from_rgb(0x1A, 0x20, 0x27),
+    card_hover: Color32::from_rgb(0x22, 0x2A, 0x33),
+    sidebar: Color32::from_rgb(0x15, 0x1B, 0x22),
+    input_bg: Color32::from_rgb(0x0D, 0x12, 0x17),
+    accent: Color32::from_rgb(0x70, 0xD6, 0x96),
+    accent_hover: Color32::from_rgb(0x8A, 0xE6, 0xAA),
+    accent_dim: Color32::from_rgb(0x39, 0x82, 0x58),
+    accent_fill: Color32::from_rgb(0x1A, 0x32, 0x24),
+    accent_alt: Color32::from_rgb(0x70, 0xC9, 0xD6),
+    border: Color32::from_rgb(0x2B, 0x34, 0x3E),
+    text: Color32::from_rgb(0xF0, 0xF3, 0xF5),
+    text_dim: Color32::from_rgb(0xB4, 0xBE, 0xC6),
+    text_faint: Color32::from_rgb(0x7F, 0x8D, 0x98),
+    danger: Color32::from_rgb(0xFF, 0x6B, 0x6B),
+    warning: Color32::from_rgb(0xFF, 0xD1, 0x66),
 };
 
-/// A cooler, dimmer studio after midnight — same signal colours.
+/// Deep blue-black surfaces with the same blue accent.
 const MIDNIGHT: Palette = Palette {
-    bg: Color32::from_rgb(0x1B, 0x1D, 0x1E),
-    card: Color32::from_rgb(0x25, 0x29, 0x2B),
-    card_hover: Color32::from_rgb(0x31, 0x36, 0x38),
-    sidebar: Color32::from_rgb(0x18, 0x1B, 0x1C),
-    input_bg: Color32::from_rgb(0x14, 0x17, 0x18),
-    accent: Color32::from_rgb(0xE6, 0xA9, 0x3C),
-    accent_hover: Color32::from_rgb(0xF5, 0xC2, 0x62),
-    accent_dim: Color32::from_rgb(0x8C, 0x66, 0x24),
-    accent_fill: Color32::from_rgb(0x45, 0x37, 0x20),
-    accent_alt: Color32::from_rgb(0x6C, 0xB9, 0xA8),
-    border: Color32::from_rgb(0x3C, 0x42, 0x43),
-    text: Color32::from_rgb(0xEF, 0xF0, 0xEC),
-    text_dim: Color32::from_rgb(0xB1, 0xB7, 0xB4),
-    text_faint: Color32::from_rgb(0x7B, 0x83, 0x80),
-    danger: Color32::from_rgb(0xD9, 0x6F, 0x63),
-    warning: Color32::from_rgb(0xE6, 0xA9, 0x3C),
+    bg: Color32::from_rgb(0x10, 0x15, 0x20),
+    card: Color32::from_rgb(0x18, 0x20, 0x2D),
+    card_hover: Color32::from_rgb(0x21, 0x2B, 0x3A),
+    sidebar: Color32::from_rgb(0x13, 0x1A, 0x27),
+    input_bg: Color32::from_rgb(0x0C, 0x12, 0x1C),
+    accent: Color32::from_rgb(0x73, 0xC9, 0xE8),
+    accent_hover: Color32::from_rgb(0x94, 0xD9, 0xEF),
+    accent_dim: Color32::from_rgb(0x3B, 0x78, 0x94),
+    accent_fill: Color32::from_rgb(0x18, 0x2E, 0x3A),
+    accent_alt: Color32::from_rgb(0x95, 0xA6, 0xFC),
+    border: Color32::from_rgb(0x29, 0x34, 0x44),
+    text: Color32::from_rgb(0xF2, 0xF5, 0xFA),
+    text_dim: Color32::from_rgb(0xB4, 0xBE, 0xCE),
+    text_faint: Color32::from_rgb(0x76, 0x82, 0x95),
+    danger: Color32::from_rgb(0xFF, 0x6B, 0x6B),
+    warning: Color32::from_rgb(0xFF, 0xD1, 0x66),
 };
 
-/// Paper console for bright rooms: ink on warm stock, the same signal lamps.
+/// Vibedrop Music: near-black surfaces, warm amber accent (Yandex Music warmth) and a green
+/// secondary accent (Spotify familiarity). This palette is used only by the Music edition.
+const MUSIC: Palette = Palette {
+    bg: Color32::from_rgb(0x0D, 0x0F, 0x12),
+    card: Color32::from_rgb(0x17, 0x1A, 0x1E),
+    card_hover: Color32::from_rgb(0x21, 0x25, 0x2A),
+    sidebar: Color32::from_rgb(0x12, 0x15, 0x18),
+    input_bg: Color32::from_rgb(0x0A, 0x0C, 0x0F),
+    accent: Color32::from_rgb(0xF2, 0xBA, 0x52),
+    accent_hover: Color32::from_rgb(0xFF, 0xD0, 0x77),
+    accent_dim: Color32::from_rgb(0x8C, 0x67, 0x26),
+    accent_fill: Color32::from_rgb(0x2E, 0x25, 0x16),
+    accent_alt: Color32::from_rgb(0x77, 0xD9, 0xA4),
+    border: Color32::from_rgb(0x2A, 0x2D, 0x31),
+    text: Color32::from_rgb(0xF6, 0xF6, 0xF8),
+    text_dim: Color32::from_rgb(0xAC, 0xAC, 0xB8),
+    text_faint: Color32::from_rgb(0x70, 0x70, 0x7E),
+    danger: Color32::from_rgb(0xFF, 0x6B, 0x6B),
+    warning: Color32::from_rgb(0xFF, 0xD2, 0x4A),
+};
+
+/// Vibedrop Tab: deep midnight blue with a violet accent. Used only by the Tab edition.
+const TAB: Palette = Palette {
+    bg: Color32::from_rgb(0x0D, 0x11, 0x1A),
+    card: Color32::from_rgb(0x16, 0x1C, 0x28),
+    card_hover: Color32::from_rgb(0x20, 0x28, 0x36),
+    sidebar: Color32::from_rgb(0x12, 0x17, 0x22),
+    input_bg: Color32::from_rgb(0x0A, 0x0E, 0x16),
+    accent: Color32::from_rgb(0xA4, 0x96, 0xF5),
+    accent_hover: Color32::from_rgb(0xBB, 0xB0, 0xFF),
+    accent_dim: Color32::from_rgb(0x5F, 0x55, 0x9A),
+    accent_fill: Color32::from_rgb(0x25, 0x22, 0x39),
+    accent_alt: Color32::from_rgb(0x70, 0xD0, 0xC2),
+    border: Color32::from_rgb(0x2A, 0x31, 0x41),
+    text: Color32::from_rgb(0xF1, 0xF4, 0xFB),
+    text_dim: Color32::from_rgb(0xA9, 0xB4, 0xCB),
+    text_faint: Color32::from_rgb(0x6C, 0x79, 0x93),
+    danger: Color32::from_rgb(0xFF, 0x76, 0x86),
+    warning: Color32::from_rgb(0xFF, 0xC9, 0x5C),
+};
+
+/// Light surfaces for bright rooms.
 const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(0xED, 0xE9, 0xE1),
-    card: Color32::from_rgb(0xF7, 0xF4, 0xED),
-    card_hover: Color32::from_rgb(0xE6, 0xE0, 0xD4),
-    sidebar: Color32::from_rgb(0xE1, 0xDC, 0xD2),
-    input_bg: Color32::from_rgb(0xFA, 0xF8, 0xF3),
-    accent: Color32::from_rgb(0x96, 0x5C, 0x0C),
-    accent_hover: Color32::from_rgb(0xB4, 0x74, 0x1A),
-    accent_dim: Color32::from_rgb(0xCB, 0xA6, 0x6B),
-    accent_fill: Color32::from_rgb(0xEF, 0xE2, 0xC8),
-    accent_alt: Color32::from_rgb(0x2C, 0x85, 0x75),
-    border: Color32::from_rgb(0xCF, 0xC8, 0xBB),
-    text: Color32::from_rgb(0x23, 0x1F, 0x1A),
-    text_dim: Color32::from_rgb(0x5A, 0x54, 0x4C),
-    text_faint: Color32::from_rgb(0x8E, 0x87, 0x7C),
-    danger: Color32::from_rgb(0xB3, 0x44, 0x37),
-    warning: Color32::from_rgb(0x96, 0x5C, 0x0C),
+    bg: Color32::from_rgb(0xF2, 0xF2, 0xF2),
+    card: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    card_hover: Color32::from_rgb(0xE9, 0xEE, 0xF5),
+    sidebar: Color32::from_rgb(0xEC, 0xEC, 0xEC),
+    input_bg: Color32::from_rgb(0xF7, 0xF7, 0xF7),
+    accent: Color32::from_rgb(0x0F, 0x76, 0xBD),
+    accent_hover: Color32::from_rgb(0x1B, 0x8A, 0xD8),
+    accent_dim: Color32::from_rgb(0x9A, 0xC9, 0xE8),
+    accent_fill: Color32::from_rgb(0xDC, 0xEC, 0xFA),
+    accent_alt: Color32::from_rgb(0x10, 0x8A, 0x74),
+    border: Color32::from_rgb(0xD6, 0xD6, 0xD6),
+    text: Color32::from_rgb(0x1A, 0x1A, 0x1A),
+    text_dim: Color32::from_rgb(0x4A, 0x4A, 0x4A),
+    text_faint: Color32::from_rgb(0x8A, 0x8A, 0x8A),
+    danger: Color32::from_rgb(0xC4, 0x28, 0x28),
+    warning: Color32::from_rgb(0xB2, 0x7A, 0x00),
 };
 
 static PALETTE: std::sync::RwLock<Palette> = std::sync::RwLock::new(DARK);
@@ -166,23 +204,6 @@ pub fn c_danger() -> Color32 {
 }
 pub fn c_warning() -> Color32 {
     palette().warning
-}
-
-/// `#RRGGBB` text for a colour.
-pub fn hex_color(color: Color32) -> String {
-    format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b())
-}
-
-/// Accent of a theme variant when the user has not picked a custom colour.
-///
-/// The accent field in Settings shows this value by default, so the user always sees the exact
-/// hex code that is in use instead of an empty box with a hint.
-pub fn default_accent(variant: &str) -> Color32 {
-    match variant {
-        "midnight" => MIDNIGHT.accent,
-        "light" => LIGHT.accent,
-        _ => DARK.accent,
-    }
 }
 
 /// Parse a `#RRGGBB` colour string.
@@ -258,26 +279,26 @@ pub fn apply(ctx: &egui::Context) {
     v.faint_bg_color = palette().card;
     v.code_bg_color = palette().card_hover;
     v.window_stroke = Stroke::new(1.0_f32, c_border());
-    v.window_rounding = Rounding::same(12.0);
+    v.window_rounding = Rounding::same(8.0);
     v.menu_rounding = Rounding::same(6.0);
     v.window_shadow = Shadow {
-        offset: vec2(0.0, 12.0),
-        blur: 30.0,
+        offset: vec2(0.0, 16.0),
+        blur: 38.0,
         spread: 0.0,
-        color: Color32::from_black_alpha(170),
+        color: Color32::from_black_alpha(205),
     };
     v.popup_shadow = Shadow {
-        offset: vec2(0.0, 6.0),
-        blur: 18.0,
+        offset: vec2(0.0, 9.0),
+        blur: 24.0,
         spread: 0.0,
-        color: Color32::from_black_alpha(150),
+        color: Color32::from_black_alpha(175),
     };
     v.selection.bg_fill = c_accent_dim();
     v.selection.stroke = Stroke::new(1.0_f32, c_accent());
     v.hyperlink_color = c_accent();
     v.slider_trailing_fill = true;
 
-    let r = Rounding::same(corner().min(6.0));
+    let r = Rounding::same(corner());
 
     v.widgets.noninteractive.bg_fill = c_card();
     v.widgets.noninteractive.weak_bg_fill = c_card();
@@ -311,22 +332,22 @@ pub fn apply(ctx: &egui::Context) {
 
     ctx.set_visuals(v);
 
-    // One typeface for reading, one for the engraved/technical details of the console.
-    load_fonts(ctx);
+    // Fluent look: use the system UI font (Segoe UI on Windows) when available.
+    load_system_font(ctx);
 
     ctx.style_mut(|s| {
         let font = font_scale();
-        s.spacing.item_spacing = vec2(10.0, 9.0);
-        s.spacing.button_padding = vec2(15.0, 8.0);
-        s.spacing.interact_size.y = 34.0;
-        s.spacing.window_margin = Margin::same(20.0);
-        s.spacing.slider_width = 180.0;
-        s.spacing.combo_width = 230.0;
+        s.spacing.item_spacing = vec2(9.0, 8.0);
+        s.spacing.button_padding = vec2(12.0, 7.0);
+        s.spacing.interact_size.y = 32.0;
+        s.spacing.window_margin = Margin::same(18.0);
+        s.spacing.slider_width = 150.0;
+        s.spacing.combo_width = 190.0;
         s.text_styles = [
-            (TextStyle::Heading, display_font(font + 17.0)),
-            (TextStyle::Body, body_font(font)),
-            (TextStyle::Button, body_font(font - 0.5)),
-            (TextStyle::Small, body_font(font - 2.0)),
+            (TextStyle::Heading, FontId::new(font + 10.0, FontFamily::Proportional)),
+            (TextStyle::Body, FontId::new(font, FontFamily::Proportional)),
+            (TextStyle::Button, FontId::new(font - 0.25, FontFamily::Proportional)),
+            (TextStyle::Small, FontId::new(font - 2.0, FontFamily::Proportional)),
             (TextStyle::Monospace, FontId::new(font - 1.0, FontFamily::Monospace)),
         ]
         .into();
@@ -355,100 +376,90 @@ pub fn apply_settings(ctx: &egui::Context, settings: &crate::settings::ThemeSett
     apply(ctx);
 }
 
+/// Install the Music edition identity (near-black + amber).
+pub fn apply_music(ctx: &egui::Context) {
+    set_palette(MUSIC);
+    set_corner(12.0);
+    set_font_scale(15.0);
+    apply(ctx);
+}
+
+/// Install the Tab edition identity (midnight blue + violet).
+pub fn apply_tab(ctx: &egui::Context) {
+    set_palette(TAB);
+    set_corner(14.0);
+    set_font_scale(15.0);
+    apply(ctx);
+}
+
 // ---- Frames ----------------------------------------------------------------------------------
 
-/// Segoe UI carries the prose, Bahnschrift carries the engraved details and numbers, Consolas
-/// carries small technical readouts. All three are read from the operating system, never shipped.
-fn load_fonts(ctx: &egui::Context) {
+/// Fluent look: prefer the system UI font (Segoe UI on Windows). Falls back silently.
+fn load_system_font(ctx: &egui::Context) {
     if !cfg!(target_os = "windows") {
         return;
     }
-    let load = |path: &str| {
+    static SYSTEM_FONT: std::sync::OnceLock<Option<&'static [u8]>> = std::sync::OnceLock::new();
+    let bytes = SYSTEM_FONT.get_or_init(|| {
+        let path = std::path::Path::new(r"C:\Windows\Fonts\segoeui.ttf");
         std::fs::read(path)
             .ok()
             .map(|bytes| Box::leak(bytes.into_boxed_slice()) as &'static [u8])
+    });
+    let Some(bytes) = bytes else {
+        return;
     };
     let mut fonts = FontDefinitions::default();
-    if let Some(bytes) = load(r"C:\Windows\Fonts\segoeui.ttf") {
-        fonts.font_data.insert("body".to_owned(), FontData::from_static(bytes));
-    }
-    if let Some(bytes) = load(r"C:\Windows\Fonts\bahnschrift.ttf") {
-        fonts
-            .font_data
-            .insert("display".to_owned(), FontData::from_static(bytes));
-    }
-    if let Some(bytes) = load(r"C:\Windows\Fonts\consola.ttf") {
-        fonts.font_data.insert("mono".to_owned(), FontData::from_static(bytes));
-    }
+    fonts.font_data.insert("segoe".to_owned(), FontData::from_static(bytes));
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-        family.insert(0, "body".to_owned());
-        family.insert(1, "display".to_owned());
+        family.insert(0, "segoe".to_owned());
     }
-    if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
-        family.insert(0, "mono".to_owned());
-    }
-    fonts.families.insert(
-        FontFamily::Name(Arc::from("display")),
-        vec!["display".to_owned(), "body".to_owned()],
-    );
-    fonts.families.insert(
-        FontFamily::Name(Arc::from("body")),
-        vec!["body".to_owned(), "display".to_owned()],
-    );
     ctx.set_fonts(fonts);
 }
 
-/// Engraved face for titles, numerals, timecodes and channel markings.
-pub fn display_font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(Arc::from("display")))
-}
-
-/// Reading face for ordinary text.
-pub fn body_font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(Arc::from("body")))
-}
-
-/// A panel of the console: square-ish, with a visible edge, never a floating soft blob.
+/// A rounded card with a thin border.
 pub fn frame_card() -> egui::Frame {
     egui::Frame::none()
         .fill(c_card())
         .stroke(Stroke::new(1.0_f32, c_border()))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::symmetric(18.0, 14.0))
-}
-
-/// A channel strip: a sound row that lights up when the signal is present.
-pub fn sound_card(playing: bool) -> egui::Frame {
-    egui::Frame::none()
-        .fill(if playing { c_accent_fill() } else { Color32::TRANSPARENT })
-        .stroke(if playing {
-            Stroke::new(1.0_f32, c_accent_dim())
-        } else {
-            Stroke::NONE
-        })
-        .rounding(Rounding::same(if playing { 6.0 } else { 0.0 }))
+        .rounding(Rounding::same(6.0))
         .inner_margin(Margin::symmetric(14.0, 10.0))
 }
 
-/// Larger touch pad, used for grids of sounds.
+/// A sound row card: quietly tinted while it is playing.
+pub fn sound_card(playing: bool) -> egui::Frame {
+    egui::Frame::none()
+        .fill(if playing { c_accent_fill() } else { Color32::TRANSPARENT })
+        .stroke(Stroke::new(
+            1.0_f32,
+            if playing { c_accent_dim() } else { Color32::TRANSPARENT },
+        ))
+        .rounding(Rounding::same(4.0))
+        .inner_margin(Margin::symmetric(12.0, 8.0))
+}
+
+/// A sound tile card: loudly tinted while it is playing.
 pub fn tile_card(playing: bool) -> egui::Frame {
     egui::Frame::none()
         .fill(if playing { c_accent_fill() } else { c_card() })
-        .stroke(Stroke::new(1.0_f32, if playing { c_accent() } else { c_border() }))
-        .rounding(Rounding::same(12.0))
-        .inner_margin(Margin::symmetric(15.0, 13.0))
+        .stroke(Stroke::new(
+            1.0_f32,
+            if playing { c_accent() } else { Color32::TRANSPARENT },
+        ))
+        .rounding(Rounding::same(6.0))
+        .inner_margin(Margin::symmetric(13.0, 10.0))
 }
 
-/// The player deck: a raised module rather than a card.
+/// A right-hand control-deck card.
 pub fn deck_card() -> egui::Frame {
     egui::Frame::none()
         .fill(c_card())
-        .stroke(Stroke::new(1.0_f32, c_border()))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::symmetric(16.0, 12.0))
+        .stroke(Stroke::new(1.0_f32, c_border().gamma_multiply(0.55)))
+        .rounding(Rounding::same(6.0))
+        .inner_margin(Margin::symmetric(14.0, 11.0))
 }
 
-/// A recessed well used for search and filters.
+/// A soft inset field used for search and filters.
 pub fn inset() -> egui::Frame {
     egui::Frame::none()
         .fill(c_input_bg())
@@ -457,180 +468,77 @@ pub fn inset() -> egui::Frame {
         .inner_margin(Margin::symmetric(13.0, 7.0))
 }
 
-/// A section label with a hairline rule underneath — a panel engraving, not a shouty eyebrow.
+/// Smaller section title used inside the settings page.
 pub fn section_title(ui: &mut Ui, text: &str) {
-    let response = ui.label(RichText::new(text).size(13.0).strong().color(c_text_dim()));
-    if ui.is_rect_visible(response.rect) {
-        let y = response.rect.bottom() + 3.0;
-        ui.painter().line_segment(
-            [Pos2::new(response.rect.left(), y), Pos2::new(response.rect.right(), y)],
-            Stroke::new(1.0_f32, c_border()),
-        );
-    }
-    ui.add_space(5.0);
+    ui.label(RichText::new(text).size(13.0).strong().color(c_accent()));
 }
 
 // ---- Text buttons ----------------------------------------------------------------------------
 
-/// A smoothly animated 0..1 value: 1 while the widget is hovered, 0 otherwise.
-///
-/// The value is remembered by egui between frames, so the effect eases in and out instead of
-/// snapping.
-pub fn hover_anim(ui: &Ui, id: egui::Id, hovered: bool) -> f32 {
-    ui.ctx()
-        .animate_bool_with_time_and_easing(id, hovered, 0.14, egui::emath::easing::cubic_out)
-}
-
-/// The same colour with a different alpha.
-pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
-    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha.clamp(0.0, 1.0) * 255.0) as u8)
-}
-
-/// A gentle glow around a widget while the mouse rests on it.
-pub fn hover_glow(ui: &Ui, rect: Rect, color: Color32, amount: f32) {
-    if amount <= 0.01 {
-        return;
-    }
-    ui.painter().rect_stroke(
-        rect.expand(2.0),
-        Rounding::same(14.0),
-        Stroke::new(1.4_f32, with_alpha(color, amount * 0.85)),
-    );
-}
-
-/// The amber "on air" control. Dark lettering on signal amber, sharp 6 px corners.
+/// Filled amber call-to-action button.
 pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
-    let id = ui.next_auto_id();
-    let response = ui.add(
-        egui::Button::new(RichText::new(text).color(c_input_bg()).strong())
+    ui.add(
+        egui::Button::new(RichText::new(text).color(c_bg()).strong())
             .fill(c_accent())
             .stroke(Stroke::NONE)
             .rounding(Rounding::same(6.0)),
-    );
-    let anim = hover_anim(ui, id, response.hovered());
-    hover_glow(ui, response.rect, c_accent_hover(), anim);
-    response.on_hover_cursor(CursorIcon::PointingHand)
+    )
+    .on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// An unlit control: raised, outlined, square-cornered.
+/// Outlined neutral button.
 pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
-    let id = ui.next_auto_id();
-    let response = ui.add(
+    ui.add(
         egui::Button::new(RichText::new(text).color(c_text()))
             .fill(c_card_hover())
             .stroke(Stroke::new(1.0_f32, c_border()))
             .rounding(Rounding::same(6.0)),
-    );
-    let anim = hover_anim(ui, id, response.hovered());
-    hover_glow(ui, response.rect, c_accent(), anim * 0.45);
-    response.on_hover_cursor(CursorIcon::PointingHand)
+    )
+    .on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// A guarded control, kept visually separate from the normal signal colours.
+/// Red-tinted button for destructive actions.
 pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
-    let id = ui.next_auto_id();
-    let response = ui.add(
+    ui.add(
         egui::Button::new(RichText::new(text).color(c_danger()).strong())
-            .fill(with_alpha(c_danger(), 0.12))
-            .stroke(Stroke::new(1.0_f32, with_alpha(c_danger(), 0.45)))
+            .fill(Color32::from_rgb(0x3B, 0x1B, 0x1B))
+            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x6B, 0x2B, 0x2B)))
             .rounding(Rounding::same(6.0)),
-    );
-    let anim = hover_anim(ui, id, response.hovered());
-    hover_glow(ui, response.rect, c_danger(), anim * 0.6);
-    response.on_hover_cursor(CursorIcon::PointingHand)
+    )
+    .on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// A clickable keycap (hotkeys, modes) instead of a web-style pill.
+/// Pill-shaped label that can be clicked (used for hotkeys).
 pub fn chip(ui: &mut Ui, text: &str, color: Color32, filled: bool) -> Response {
-    let response = ui.add(
+    let fill = if filled { c_accent_fill() } else { Color32::TRANSPARENT };
+    let border = if filled { color } else { c_border() };
+    ui.add(
         egui::Button::new(RichText::new(text).size(12.5).color(color))
-            .fill(if filled { with_alpha(color, 0.16) } else { c_input_bg() })
-            .stroke(Stroke::new(1.0_f32, if filled { color } else { c_border() }))
-            .rounding(Rounding::same(4.0))
-            .min_size(vec2(0.0, 25.0)),
-    );
-    if ui.is_rect_visible(response.rect) {
-        // The darker bottom edge gives the keycap a little thickness.
-        let r = response.rect;
-        ui.painter().line_segment(
-            [
-                Pos2::new(r.left() + 3.0, r.bottom() - 1.0),
-                Pos2::new(r.right() - 3.0, r.bottom() - 1.0),
-            ],
-            Stroke::new(1.0_f32, with_alpha(c_border(), 0.8)),
-        );
-    }
-    response.on_hover_cursor(CursorIcon::PointingHand)
+            .fill(fill)
+            .stroke(Stroke::new(1.0_f32, border))
+            .rounding(Rounding::same(9.0))
+            .min_size(vec2(0.0, 26.0)),
+    )
+    .on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Compact slider painted by hand.
+/// Compact volume slider with an opaque black handle.
 ///
-/// egui's own slider draws the handle as a circle that reaches past the right edge of the
-/// widget, so at 100 % the handle sat on top of the percentage next to it. This widget keeps
-/// the handle inside its own rectangle and paints the track the way the rest of the app does.
-/// It is used for every setting that is a number (volume, corner radius, font size, ...).
-pub fn range_slider(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, enabled: bool) -> Response {
-    let width = ui.spacing_mut().slider_width.max(40.0);
-    let height = 18.0;
-    let sense = if enabled {
-        Sense::click_and_drag()
-    } else {
-        Sense::hover()
-    };
-    let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), sense);
-    let min = *range.start();
-    let max = *range.end();
-    let span = (max - min).max(f32::EPSILON);
-
-    if enabled && (response.clicked() || response.dragged()) {
-        if let Some(pos) = response.interact_pointer_pos() {
-            let frac = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
-            let new_value = min + frac * span;
-            if (new_value - *value).abs() > f32::EPSILON {
-                *value = new_value;
-                response.mark_changed();
-            }
-        }
-    }
-
-    let frac = ((*value - min) / span).clamp(0.0, 1.0);
-    let rail = Rect::from_center_size(rect.center(), vec2(rect.width(), 5.0));
-    ui.painter().rect_filled(rail, Rounding::same(2.0), c_input_bg());
-    ui.painter()
-        .rect_stroke(rail, Rounding::same(2.0), Stroke::new(1.0_f32, c_border()));
-    let filled = Rect::from_min_size(rail.min, vec2(rail.width() * frac, rail.height()));
-    ui.painter().rect_filled(
-        filled,
-        Rounding::same(2.0),
-        if enabled { c_accent() } else { c_text_faint() },
-    );
-
-    // A fader cap: a small rectangle with a centre groove, clamped inside the widget so it can
-    // never cover the label that follows the slider.
-    let cap_w = 12.0;
-    let cap_h = 16.0;
-    let x = (rail.left() + rail.width() * frac).clamp(rect.left() + cap_w / 2.0, rect.right() - cap_w / 2.0);
-    let cap = Rect::from_center_size(Pos2::new(x, rect.center().y), vec2(cap_w, cap_h));
-    ui.painter().rect_filled(cap, Rounding::same(3.0), c_card_hover());
-    ui.painter().rect_stroke(
-        cap,
-        Rounding::same(3.0),
-        Stroke::new(1.2_f32, if response.hovered() { c_accent() } else { c_text_dim() }),
-    );
-    let groove_y = cap.center().y;
-    ui.painter().line_segment(
-        [
-            Pos2::new(cap.left() + 3.0, groove_y),
-            Pos2::new(cap.right() - 3.0, groove_y),
-        ],
-        Stroke::new(1.0_f32, c_text_faint()),
-    );
-    response
-}
-
-/// Volume slider (0..=1) with the same look as every other setting slider.
+/// egui paints a slider handle with the current widget's `bg_fill`; on a dark panel the default
+/// translucent-looking handle let the blue track show through. Scoped visuals keep every other
+/// widget unchanged while the handle becomes solid black with a light rim.
 pub fn volume_slider(ui: &mut Ui, value: &mut f32, enabled: bool) -> Response {
-    range_slider(ui, value, 0.0..=1.0, enabled)
+    ui.scope(|ui| {
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.bg_fill = Color32::from_rgb(0x0A, 0x0A, 0x0A);
+        w.inactive.fg_stroke = Stroke::new(1.4_f32, c_text_dim());
+        w.hovered.bg_fill = Color32::BLACK;
+        w.hovered.fg_stroke = Stroke::new(1.6_f32, c_accent());
+        w.active.bg_fill = Color32::BLACK;
+        w.active.fg_stroke = Stroke::new(2.0_f32, c_accent());
+        ui.add_enabled(enabled, egui::Slider::new(value, 0.0..=1.0).show_value(false))
+    })
+    .inner
 }
 
 // ---- Icons -----------------------------------------------------------------------------------
@@ -668,6 +576,14 @@ pub enum Icon {
     Previous,
     /// Next track.
     Next,
+    /// Shuffle / crossed arrows.
+    Shuffle,
+    /// Repeat / loop.
+    Repeat,
+    /// Repeat one track.
+    RepeatOne,
+    /// Playback queue.
+    Queue,
 }
 
 fn star_points(c: Pos2, outer: f32) -> Vec<Pos2> {
@@ -953,12 +869,61 @@ pub fn paint_icon(p: &egui::Painter, icon: Icon, c: Pos2, s: f32, color: Color32
                 color,
             );
         }
+        Icon::Shuffle => {
+            let (a, b) = (
+                Pos2::new(c.x - s * 0.38, c.y + s * 0.22),
+                Pos2::new(c.x + s * 0.38, c.y - s * 0.22),
+            );
+            let (d, e) = (
+                Pos2::new(c.x - s * 0.38, c.y - s * 0.22),
+                Pos2::new(c.x + s * 0.38, c.y + s * 0.22),
+            );
+            p.add(Shape::line_segment([a, b], stroke));
+            p.add(Shape::line_segment([d, e], stroke));
+            for (tip, dir) in [(b, -1.0_f32), (e, 1.0_f32)] {
+                p.add(Shape::convex_polygon(
+                    vec![
+                        tip + vec2(-s * 0.12, -s * 0.14 * dir),
+                        tip + vec2(-s * 0.12, s * 0.14 * dir),
+                        tip + vec2(s * 0.06, 0.0),
+                    ],
+                    color,
+                    Stroke::NONE,
+                ));
+            }
+        }
+        Icon::Repeat | Icon::RepeatOne => {
+            let r = Rect::from_center_size(c, vec2(s * 0.72, s * 0.50));
+            p.rect_stroke(r, Rounding::same(s * 0.12), stroke);
+            p.add(Shape::convex_polygon(
+                vec![
+                    Pos2::new(c.x + s * 0.14, c.y - s * 0.38),
+                    Pos2::new(c.x + s * 0.40, c.y - s * 0.25),
+                    Pos2::new(c.x + s * 0.14, c.y - s * 0.12),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+            if icon == Icon::RepeatOne {
+                p.text(c, Align2::CENTER_CENTER, "1", FontId::proportional(s * 0.30), color);
+            }
+        }
+        Icon::Queue => {
+            for dy in [-0.26_f32, 0.0, 0.26] {
+                let y = c.y + s * dy;
+                p.circle_filled(Pos2::new(c.x - s * 0.38, y), s * 0.06, color);
+                p.add(Shape::line_segment(
+                    [Pos2::new(c.x - s * 0.20, y), Pos2::new(c.x + s * 0.40, y)],
+                    stroke,
+                ));
+            }
+        }
     }
 }
 
-/// Brand mark for the rail: the VibeDrop pulse etched into an amber signal plate.
+/// Brand mark for the rail: the VibeDrop pulse on a rounded accent tile.
 pub fn brand_mark(p: &egui::Painter, rect: Rect) {
-    p.rect_filled(rect, Rounding::same(4.0), c_accent());
+    p.rect_filled(rect, Rounding::same(rect.width() * 0.32), c_accent());
     let w = rect.width();
     let h = rect.height();
     // A single heartbeat line, drawn as a stroked polyline.
@@ -975,7 +940,7 @@ pub fn brand_mark(p: &egui::Painter, rect: Rect) {
         .iter()
         .map(|(x, y)| Pos2::new(rect.center().x + x * w, rect.center().y + y * h))
         .collect();
-    p.add(Shape::line(line, Stroke::new((w * 0.085).max(1.8), c_input_bg())));
+    p.add(Shape::line(line, Stroke::new((w * 0.085).max(1.8), Color32::WHITE)));
 }
 
 /// Rail navigation button with icon and tiny label.
@@ -985,10 +950,10 @@ pub fn rail_button(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Resp
         let hovered = resp.hovered();
         let p = ui.painter();
         if selected {
-            p.rect_filled(rect, Rounding::same(4.0), c_accent_fill());
-            p.rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0_f32, c_accent_dim()));
+            p.rect_filled(rect, Rounding::same(7.0), c_accent_fill());
+            p.rect_stroke(rect, Rounding::same(7.0), Stroke::new(1.0_f32, c_accent_dim()));
         } else if hovered {
-            p.rect_filled(rect, Rounding::same(4.0), c_card());
+            p.rect_filled(rect, Rounding::same(7.0), c_card());
         }
         let color = if selected {
             c_accent()
@@ -1015,7 +980,7 @@ pub fn toolbar_button(ui: &mut Ui, icon: Icon, tip: &str) -> Response {
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();
         if hovered {
-            ui.painter().rect_filled(rect, Rounding::same(4.0), c_card_hover());
+            ui.painter().rect_filled(rect, Rounding::same(6.0), c_card_hover());
         }
         let color = if hovered { c_accent() } else { c_text_dim() };
         paint_icon(ui.painter(), icon, rect.center(), 18.0, color);
@@ -1029,7 +994,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, active: bool) -> Response
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();
         if hovered {
-            ui.painter().rect_filled(rect, Rounding::same(4.0), c_card_hover());
+            ui.painter().rect_filled(rect, Rounding::same(8.0), c_card_hover());
         }
         let color = if active {
             c_accent()
@@ -1054,7 +1019,7 @@ pub fn round_button(ui: &mut Ui, icon: Icon, diameter: f32, primary: bool, enabl
         } else if primary {
             (
                 if hovered { c_accent_hover() } else { c_accent() },
-                c_input_bg(),
+                c_bg(),
                 Stroke::NONE,
             )
         } else {
@@ -1064,8 +1029,7 @@ pub fn round_button(ui: &mut Ui, icon: Icon, diameter: f32, primary: bool, enabl
                 Stroke::new(1.0_f32, if hovered { c_accent() } else { c_border() }),
             )
         };
-        ui.painter().rect_filled(rect, Rounding::same(5.0), bg);
-        ui.painter().rect_stroke(rect, Rounding::same(5.0), stroke);
+        ui.painter().circle(rect.center(), diameter / 2.0, bg, stroke);
         paint_icon(ui.painter(), icon, rect.center(), diameter * 0.5, fg);
     }
     if enabled {
@@ -1077,46 +1041,42 @@ pub fn round_button(ui: &mut Ui, icon: Icon, diameter: f32, primary: bool, enabl
 
 /// Sidebar navigation row. `show_label` = false draws only the icon.
 pub fn nav_item(ui: &mut Ui, icon: Icon, label: &str, selected: bool, show_label: bool) -> Response {
-    let id = ui.next_auto_id();
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();
-        // The hover background fades in and out instead of snapping.
-        let anim = hover_anim(ui, id, hovered);
         let p = ui.painter();
         if selected {
-            p.rect_filled(rect, Rounding::same(4.0), c_card());
-            p.rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0_f32, c_border()));
+            p.rect_filled(rect, Rounding::same(6.0), c_accent_fill());
             p.rect_filled(
                 Rect::from_min_max(
-                    Pos2::new(rect.left(), rect.top() + 7.0),
-                    Pos2::new(rect.left() + 3.0, rect.bottom() - 7.0),
+                    Pos2::new(rect.left(), rect.top() + 9.0),
+                    Pos2::new(rect.left() + 3.0, rect.bottom() - 9.0),
                 ),
-                Rounding::same(1.0),
+                Rounding::same(2.0),
                 c_accent(),
             );
-        } else if anim > 0.01 {
-            p.rect_filled(rect, Rounding::same(4.0), with_alpha(c_card(), anim));
+        } else if hovered {
+            p.rect_filled(rect, Rounding::same(6.0), c_card());
         }
-        let color = if selected || hovered { c_text() } else { c_text_dim() };
+        let color = if selected {
+            c_accent()
+        } else if hovered {
+            c_text()
+        } else {
+            c_text_dim()
+        };
         let icon_x = if show_label {
             rect.left() + 24.0
         } else {
             rect.center().x
         };
-        paint_icon(
-            p,
-            icon,
-            Pos2::new(icon_x, rect.center().y),
-            20.0,
-            if selected { c_accent() } else { color },
-        );
+        paint_icon(p, icon, Pos2::new(icon_x, rect.center().y), 20.0, color);
         if show_label {
             p.text(
                 Pos2::new(rect.left() + 48.0, rect.center().y),
                 Align2::LEFT_CENTER,
                 label,
-                body_font(14.5),
+                FontId::new(15.0, FontFamily::Proportional),
                 color,
             );
         }
@@ -1136,24 +1096,24 @@ pub fn nav_pill(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Respons
         let hovered = resp.hovered();
         let p = ui.painter();
         if selected {
-            p.rect_filled(rect, Rounding::same(4.0), c_card());
-            p.rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0_f32, c_accent_dim()));
+            p.rect_filled(rect, Rounding::same(6.0), c_accent_fill());
+            p.rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, c_accent_dim()));
         } else if hovered {
-            p.rect_filled(rect, Rounding::same(4.0), c_card());
+            p.rect_filled(rect, Rounding::same(6.0), c_card());
         }
-        let color = if selected || hovered { c_text() } else { c_text_dim() };
-        paint_icon(
-            p,
-            icon,
-            Pos2::new(rect.left() + 21.0, rect.center().y),
-            17.0,
-            if selected { c_accent() } else { color },
-        );
+        let color = if selected {
+            c_accent()
+        } else if hovered {
+            c_text()
+        } else {
+            c_text_dim()
+        };
+        paint_icon(p, icon, Pos2::new(rect.left() + 21.0, rect.center().y), 17.0, color);
         p.text(
             Pos2::new(rect.left() + 37.0, rect.center().y),
             Align2::LEFT_CENTER,
             label,
-            body_font(14.5),
+            FontId::new(14.5, FontFamily::Proportional),
             color,
         );
     }
@@ -1182,4 +1142,221 @@ pub fn fmt_ago(now: u64, then: u64) -> String {
         3600..=86399 => format!("{} h ago", d / 3600),
         _ => format!("{} d ago", d / 86400),
     }
+}
+
+/// Render an album/track cover. Uses real cover art (`url` may be `http(s)`, a local file, or a
+/// `data:`/`file:` URI). When no cover is available, draws a tasteful placeholder — **never a
+/// fabricated image**. Requires `egui_extras::install_image_loaders`.
+pub fn cover(ui: &mut Ui, url: Option<&str>, size: f32) -> Response {
+    let size = size.max(8.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    let r = Rounding::same((size * 0.10).clamp(4.0, 12.0));
+    match resolve_cover_uri(url).as_deref() {
+        Some(u) => {
+            // If the loader has already failed (offline CDN, corrupt file), show the neutral
+            // placeholder instead of egui's red broken-image glyph.
+            if ui
+                .ctx()
+                .try_load_image(u, egui::load::SizeHint::Size(size as u32, size as u32))
+                .is_err()
+            {
+                paint_cover_placeholder(ui.painter(), rect, r);
+            } else {
+                // paint a placeholder backdrop first, then the image
+                ui.painter().rect_filled(rect, r, c_card());
+                let img = egui::Image::from_uri(u).max_width(size).max_height(size).rounding(r);
+                ui.put(rect, img);
+            }
+        }
+        None => paint_cover_placeholder(ui.painter(), rect, r),
+    }
+    resp
+}
+
+/// Rounded placeholder when there is no cover.
+pub fn paint_cover_placeholder(p: &egui::Painter, rect: Rect, r: Rounding) {
+    p.rect_filled(rect, r, c_card_hover());
+    p.rect_stroke(rect, r, Stroke::new(1.0_f32, c_border()));
+    paint_icon(p, Icon::Music, rect.center(), rect.width() * 0.42, c_text_faint());
+}
+
+/// Big cover card for home/playlist/album pages.
+pub fn cover_card(ui: &mut Ui, url: Option<&str>, size: f32, title: &str, subtitle: &str) -> Response {
+    ui.vertical(|ui| {
+        ui.set_width(size);
+        cover(ui, url, size);
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(truncate_str(title, 22))
+                .size(13.5)
+                .strong()
+                .color(c_text()),
+        );
+        ui.label(RichText::new(truncate_str(subtitle, 26)).size(11.5).color(c_text_dim()));
+    })
+    .response
+}
+
+fn truncate_str(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(n.saturating_sub(1)).collect::<String>())
+    }
+}
+
+/// Turn a stored cover reference into something `egui_extras` can load.
+///
+/// `cover_url` may already be an `http(s)://`, `file://` or `data:` URI, but imported/local music
+/// often stores a bare Windows path. A bare path is converted to a proper `file://` URI when the
+/// file exists; anything else is passed through unchanged (the loader then fails gracefully and
+/// the placeholder is shown).
+pub fn resolve_cover_uri(url: Option<&str>) -> Option<String> {
+    let text = url?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("data:")
+        || lower.starts_with("file:")
+        || lower.starts_with("bytes:")
+    {
+        return Some(text.to_string());
+    }
+    let path = std::path::Path::new(text);
+    if path.is_file() {
+        if let Ok(uri) = url::Url::from_file_path(path) {
+            return Some(uri.to_string());
+        }
+        return None;
+    }
+    // A bare reference that is not an existing file is not loadable; let the caller draw the
+    // neutral placeholder instead of egui's broken-image icon.
+    None
+}
+
+/// Paint a smooth vertical two-colour gradient (used by the Music hero banner).
+pub fn gradient_rect(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = egui::epaint::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    ui.painter().add(Shape::mesh(mesh));
+}
+
+/// Rounded filter chip (used for search modes, library tabs, categories).
+pub fn pill_button(ui: &mut Ui, text: &str, selected: bool) -> Response {
+    let (fill, stroke, fg) = if selected {
+        (c_accent(), Stroke::NONE, c_bg())
+    } else {
+        (Color32::TRANSPARENT, Stroke::new(1.0_f32, c_border()), c_text_dim())
+    };
+    ui.add(
+        egui::Button::new(RichText::new(text).size(13.0).color(fg).strong())
+            .fill(fill)
+            .stroke(stroke)
+            .rounding(Rounding::same(10.0))
+            .min_size(vec2(0.0, 30.0)),
+    )
+    .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A large, clickable album card: rounded cover art, title, subtitle and a play badge on hover.
+///
+/// Returns the click response for the whole card. The cover is real when `url` resolves to an
+/// image and a neutral placeholder otherwise — no artwork is ever invented.
+pub fn album_tile(ui: &mut Ui, url: Option<&str>, title: &str, subtitle: &str, size: f32, playing: bool) -> Response {
+    let pad = 8.0;
+    let card_size = vec2(size + pad * 2.0, size + pad * 2.0 + 42.0);
+    let (rect, resp) = ui.allocate_exact_size(card_size, Sense::click());
+    let hovered = ui.rect_contains_pointer(rect) || resp.hovered();
+    if hovered || playing {
+        let fill = if playing { c_accent_fill() } else { c_card_hover() };
+        ui.painter().rect_filled(rect, Rounding::same(6.0), fill);
+    }
+    let art = Rect::from_min_size(rect.min + vec2(pad, pad), vec2(size, size));
+    let rounding = Rounding::same(10.0);
+    match resolve_cover_uri(url) {
+        Some(uri) => {
+            ui.painter().rect_filled(art, rounding, c_card());
+            ui.put(
+                art,
+                egui::Image::from_uri(uri)
+                    .max_width(size)
+                    .max_height(size)
+                    .rounding(rounding),
+            );
+        }
+        None => paint_cover_placeholder(ui.painter(), art, rounding),
+    }
+    let painter = ui.painter();
+    painter.text(
+        rect.min + vec2(pad + 2.0, size + pad * 2.0 + 2.0),
+        Align2::LEFT_TOP,
+        truncate_str(title, 24),
+        FontId::proportional(13.5_f32),
+        c_text(),
+    );
+    painter.text(
+        rect.min + vec2(pad + 2.0, size + pad * 2.0 + 21.0),
+        Align2::LEFT_TOP,
+        truncate_str(subtitle, 28),
+        FontId::proportional(11.5_f32),
+        c_text_dim(),
+    );
+    if hovered {
+        let badge = Pos2::new(art.right() - 20.0, art.bottom() - 20.0);
+        painter.circle_filled(badge, 16.0, c_accent());
+        painter.add(Shape::convex_polygon(
+            vec![
+                badge + vec2(-4.0, -7.0),
+                badge + vec2(8.0, 0.0),
+                badge + vec2(-4.0, 7.0),
+            ],
+            c_bg(),
+            Stroke::NONE,
+        ));
+    }
+    resp
+}
+
+/// Top-centre position for the "music island" on the current monitor.
+pub fn top_center_position(ctx: &egui::Context, width: f32) -> Option<Pos2> {
+    let monitor = ctx.input(|i| i.viewport().monitor_size)?;
+    if monitor.x <= 1.0 || monitor.y <= 1.0 {
+        return None;
+    }
+    Some(Pos2::new(((monitor.x - width) * 0.5).max(0.0), 0.0))
+}
+
+/// Borderless, transparent, always-on-top helper window used by the music island and the mini
+/// player. It is hidden from the taskbar so it behaves like an overlay instead of a second app.
+pub fn overlay_viewport(
+    title: &str,
+    width: f32,
+    height: f32,
+    position: Option<Pos2>,
+    always_on_top: bool,
+) -> egui::ViewportBuilder {
+    let mut builder = egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_resizable(false)
+        .with_taskbar(false)
+        .with_inner_size([width, height])
+        .with_min_inner_size([width, height])
+        .with_clamp_size_to_monitor_size(false);
+    if always_on_top {
+        builder = builder.with_always_on_top();
+    }
+    if let Some(pos) = position {
+        builder = builder.with_position(pos);
+    }
+    builder
 }

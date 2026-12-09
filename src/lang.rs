@@ -19,25 +19,207 @@ pub fn t(lang: &str, text: &'static str) -> &'static str {
     }
 }
 
-/// Whether a static UI string has a Russian translation. Used by the coverage test.
-pub fn has_ru(text: &str) -> bool {
-    ru_lookup(text).is_some()
-}
-
 /// True when the UI language is Russian (switch wording of dynamic `format!` strings).
 pub fn ru(lang: &str) -> bool {
     lang == "ru"
+}
+
+/// Compact header menu for switching between the supported interface languages.
+/// Keep labels alphabetized and do not add languages here without a complete translation.
+pub fn quick_language_menu(ui: &mut eframe::egui::Ui, language: &mut String) -> bool {
+    let mut changed = false;
+    ui.menu_button(t(language, "Language"), |ui| {
+        for (code, label) in [("en", "English"), ("ru", "Русский")] {
+            if ui.selectable_label(language == code, label).clicked() {
+                changed = *language != code;
+                *language = code.to_string();
+                ui.close_menu();
+            }
+        }
+    });
+    changed
 }
 
 /// The Russian dictionary for static UI strings. English text in, Russian text out.
 fn ru_lookup(text: &str) -> Option<&'static str> {
     Some(match text {
         // Sidebar and page titles.
+        "Home" => "Главная",
+        "Tab" => "Звуковая панель (Tab)",
+        "MUSIC" => "МУЗЫКА",
+        "Search" => "Поиск",
         "Library" => "Библиотека",
+        "Playlists" => "Плейлисты",
         "Favorites" => "Избранное",
         "History" => "История",
+        "Queue" => "Очередь",
         "Settings" => "Настройки",
-        "Colors" => "Цвета",
+        "Language" => "Язык",
+        "Mini player" => "Мини-плеер",
+        "No playlists yet" => "Плейлистов пока нет",
+        "No playlists yet. Create one above." => "Плейлистов пока нет. Создайте первый выше.",
+        "+  New playlist" => "+  Новый плейлист",
+        "Pick a track" => "Выберите трек",
+        "LIVE AUDIO" => "ЗВУК В РЕАЛЬНОМ ВРЕМЕНИ",
+        "YOUR PLAYLISTS" => "ВАШИ ПЛЕЙЛИСТЫ",
+        "Favorite" => "В избранное",
+        "Previous" => "Предыдущий",
+        "Next" => "Следующий",
+        "Repeat" => "Повтор",
+        "No lyrics found." => "Текст песни не найден.",
+        "Vibedrop never invents lyrics; a .lrc/.txt file next to the track or LRCLIB is required." => "VibeDrop не придумывает тексты песен: нужен файл .lrc/.txt рядом с треком или LRCLIB.",
+        "Add to playlist" => "Добавить в плейлист",
+        "Add to queue" => "Добавить в очередь",
+        "Search tracks by title" => "Поиск треков по названию",
+        "Find new tracks on YouTube and SoundCloud" => "Найти новые треки на YouTube и SoundCloud",
+        "In your library" => "В медиатеке",
+        "YouTube + SoundCloud" => "YouTube + SoundCloud",
+        "Search public results by song title or a lyric fragment, then add a result to your library." => {
+            "Ищите песню по названию или строке текста, затем добавьте результат в медиатеку."
+        }
+        "Song title or remembered lyric…" => "Название песни или запомнившаяся строка…",
+        "Searching…" => "Ищем…",
+        "Search online" => "Искать онлайн",
+        "Searching YouTube and SoundCloud…" => "Ищем на YouTube и SoundCloud…",
+        "Add to library" => "Добавить в медиатеку",
+        "In library" => "В медиатеке",
+        "Track title…" => "Название композиции…",
+        "matches" => "совпадений",
+        "Back to artists" => "К списку исполнителей",
+        "Your library is empty. Import an album on Home or Playlists." => "Медиатека пуста. Импортируйте альбом на главной странице или в плейлистах.",
+        "Nothing matched this search." => "По этому запросу ничего не найдено.",
+        "No favorites yet. Tap the star next to the current track in the player bar." => "Пока нет избранного. Нажмите звёздочку рядом с треком в панели проигрывателя.",
+        "No albums yet. Import one on Home." => "Альбомов пока нет. Импортируйте альбом на главной странице.",
+        "Your library is empty." => "Медиатека пуста.",
+        "New playlist name" => "Название плейлиста",
+        "Create" => "Создать",
+        "Play" => "Воспроизвести",
+        "Delete" => "Удалить",
+        "This playlist is empty. Add tracks from Search." => "Плейлист пуст. Добавьте треки через поиск.",
+        "Everything you have played, newest first." => "История воспроизведения: сначала новые треки.",
+        "Nothing played yet." => "Пока ничего не воспроизводилось.",
+        "Drag order with Up/Down; the queue snapshot is saved with playback." => "Меняйте порядок кнопками вверх/вниз. Очередь сохраняется вместе с воспроизведением.",
+        "The queue is empty. Play an album or a playlist." => "Очередь пуста. Включите альбом или плейлист.",
+        "Show tracks" => "Показать треки",
+        "Remove" => "Убрать",
+        "Down" => "Вниз",
+        "Up" => "Вверх",
+        "SPOTIFY METADATA (OPTIONAL)" => "ДАННЫЕ SPOTIFY (НЕОБЯЗАТЕЛЬНО)",
+        "Client ID" => "Client ID",
+        "Client Secret (stored locally)" => "Секрет клиента (хранится локально)",
+        "Sensitivity" => "Чувствительность",
+        "Driven by the real mixed audio output, not a fake animation." => "Визуализация строится по настоящему смешанному аудиосигналу.",
+        "Spectrum bars" => "Полосы спектра",
+        "Spectrum filled" => "Заполненный спектр",
+        "Waveform" => "Осциллограмма",
+        "Radial spectrum" => "Круговой спектр",
+        "VU meter" => "Индикатор уровня",
+        "Combined" => "Комбинированный",
+        "DATA" => "ДАННЫЕ",
+        "Secrets stay local; no secret is stored in the source code." => "Секреты остаются на компьютере и не хранятся в исходном коде.",
+        "Songs" => "Песни",
+        "tracks" => "треков",
+        "Recently added" => "Добавлено недавно",
+        "Artists" => "Исполнители",
+        "Newest" => "Сначала новые",
+        "Oldest" => "Сначала старые",
+        "Duration" => "Длительность",
+        "Most played" => "Часто проигрываемые",
+        "Category" => "Категория",
+        "Your music" => "Ваша музыка",
+        "FEATURED ALBUM" => "ИЗБРАННЫЙ АЛЬБОМ",
+        "Play album" => "Играть альбом",
+        "Shuffle" => "Перемешать",
+        "Paste a Spotify track or album link below and Vibedrop will fetch the real metadata and download the audio." => "Вставьте ниже ссылку на трек или альбом Spotify — VibeDrop получит данные и загрузит аудио.",
+        "Recently played" => "Недавно проиграно",
+        "New in your library" => "Новое в медиатеке",
+        "For you" => "Для вас",
+        "Your playlists" => "Ваши плейлисты",
+        "Recommendations are derived only from your own library, favorites and history. Nothing is fabricated." => "Рекомендации основаны только на вашей медиатеке, избранном и истории. Ничего не выдумывается.",
+        "Title" => "Название",
+        "Artist" => "Исполнитель",
+        "Album" => "Альбом",
+        "Lyrics" => "Текст песни",
+        "Add music" => "Добавить музыку",
+        "Paste a Spotify track or album link. Audio is downloaded from legal public sources with yt-dlp/ffmpeg." => "Вставьте ссылку Spotify на трек или альбом. Аудио загружается из легальных открытых источников через yt-dlp/ffmpeg.",
+        "Add playlist" => "Добавить плейлист",
+        "Create playlist" => "Создать плейлист",
+        "Playlist name" => "Название плейлиста",
+        "Add a track" => "Добавить трек",
+        "Queue is empty" => "Очередь пуста",
+        "No results" => "Ничего не найдено",
+        "Delete playlist" => "Удалить плейлист",
+        "No tracks yet" => "Пока нет треков",
+        "Unknown track" => "Неизвестный трек",
+        "Unknown artist" => "Неизвестный исполнитель",
+        "Language / Язык" => "Язык / Language",
+        "PLAYBACK" => "ВОСПРОИЗВЕДЕНИЕ",
+        "MUSIC ISLAND" => "МУЗЫКАЛЬНЫЙ ОСТРОВОК",
+        "DOWNLOAD TOOLS" => "ИНСТРУМЕНТЫ ЗАГРУЗКИ",
+        "VISUALIZER" => "ВИЗУАЛИЗАТОР",
+        "Music volume" => "Громкость музыки",
+        "Mini player always on top" => "Мини-плеер поверх окон",
+        "Show the music island at the top centre of the screen" => "Показывать музыкальный островок вверху по центру экрана",
+        "A compact pill floats above other windows. Hover it to reveal the artwork, title, pause/repeat and a seek bar." => "Компактная челка отображается поверх окон. Наведите курсор, чтобы увидеть обложку, название, управление и перемотку.",
+        "Vibedrop Music keeps its own settings file; the library is shared with the other editions." => "VibeDrop Music хранит отдельные настройки и использует общую медиатеку.",
+        "Soundboard" => "Звуковая панель",
+        "All sounds" => "Все звуки",
+        "New collection name" => "Название подборки",
+        "Create collection" => "Создать подборку",
+        "Collections" => "Подборки",
+        "Tags" => "Теги",
+        "Add a tag" => "Добавить тег",
+        "Set" => "Установить",
+        "Per-application volume using native OS audio sessions." => "Громкость отдельных приложений через системные аудиосеансы.",
+        "No active audio sessions." => "Нет активных аудиосеансов.",
+        "Volume Mixer" => "Микшер громкости",
+        "Control the output level of each active app." => "Настраивайте громкость каждого активного приложения.",
+        "Per-app volume requires Windows (WASAPI)." => "Для управления громкостью приложений нужна Windows (WASAPI).",
+        "Active" => "Активно",
+        "Inactive" => "Неактивно",
+        "Mute" => "Без звука",
+        "(exited)" => "(закрыто)",
+        "Stop all" => "Остановить всё",
+        "Mixer" => "Микшер",
+        "Add sounds" => "Добавить звуки",
+        "Close" => "Закрыть",
+        "AUDIO ROUTING" => "МАРШРУТИЗАЦИЯ ЗВУКА",
+        "Output device" => "Устройство вывода",
+        "Mic-route output" => "Выход маршрута микрофона",
+        "Input device" => "Устройство ввода",
+        "Send sounds to the mic route" => "Отправлять звуки в маршрут микрофона",
+        "Mix my microphone into the mic route" => "Добавлять микрофон в маршрут",
+        "Rescan devices" => "Обновить список устройств",
+        "Copy imported files" => "Копировать импортированные файлы",
+        "Allow simultaneous playback" => "Разрешить одновременное воспроизведение",
+        "Default per-sound volume" => "Громкость звуков по умолчанию",
+        "Apply audio settings" => "Применить настройки звука",
+        "Audio settings applied" => "Настройки звука применены",
+        "System default" => "По умолчанию",
+        "Download tools" => "Инструменты загрузки",
+        "Empty = discovered on PATH. Downloads need both tools." => "Пустое поле = поиск в PATH. Для загрузок нужны обе программы.",
+        "No sounds here yet" => "Звуков пока нет",
+        "Nothing matched your search" => "Ничего не найдено",
+        "Drag audio files into the window or press Add sounds. Right-click a pad for rename, hotkey, volume and delete." => "Перетащите аудиофайлы в окно или нажмите «Добавить звуки». Щёлкните по карточке правой кнопкой, чтобы переименовать звук, назначить клавишу, настроить громкость или удалить его.",
+        "Device & playback settings" => "Настройки устройств и воспроизведения",
+        "Per-app volume mixer" => "Громкость отдельных приложений",
+        "Compact" => "Компактно",
+        "Compact: on" => "Компактно: вкл.",
+        "Ultra" => "Мини",
+        "Ultra-compact" => "Мини-режим",
+        "Search sounds, tags, categories..." => "Поиск звуков, тегов и категорий...",
+        "Cycle compact / ultra-compact layout" => "Переключить компактный и мини-режим",
+        "All" => "Все",
+        "TAGS" => "ТЕГИ",
+        "Categories" => "Категории",
+        "CATEGORIES" => "КАТЕГОРИИ",
+        "COLLECTIONS" => "ПОДБОРКИ",
+        "No collections yet" => "Подборок пока нет",
+        "+  New collection" => "+  Новая подборка",
+        "No tags" => "Нет тегов",
+        "process exited" => "приложение закрыто",
+        "Refresh sessions" => "Обновить приложения",
+        "Volume mixer" => "Микшер громкости",
         "Quit VibeDrop" => "Выйти из VibeDrop",
         // Menu bar.
         "File" => "Файл",
@@ -64,23 +246,6 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "Midnight" => "Полночь",
         "Light" => "Светлая",
         "Accent colour" => "Акцентный цвет",
-        "Open Colours" => "Открыть цвета",
-        "Open the official yt-dlp page" => "Открыть официальную страницу yt-dlp",
-        "Open the official FFmpeg page" => "Открыть официальную страницу FFmpeg",
-        "Colours live on their own page now." => "Цвета теперь на своей странице.",
-        "ACCENT COLOUR" => "АКЦЕНТНЫЙ ЦВЕТ",
-        "BACKGROUND COLOUR" => "ЦВЕТ ФОНА",
-        "ANIMATIONS" => "АНИМАЦИИ",
-        "Accent, background and the colours used across the interface." => "Акцент, фон и остальные цвета интерфейса.",
-        "The colour of the buttons, the slider track and the progress bar." => "Цвет кнопок, рельса ползунка и полосы прогресса.",
-        "The colour behind the panels. Leave the default if you are not sure." => "Цвет за панелями. Оставьте по умолчанию, если не уверены.",
-        "Reset to default" => "Сбросить",
-        "Smooth transitions between pages and on hover." => "Плавные переходы между страницами и при наведении.",
-        "Enable animations" => "Включить анимацию",
-        "Use a colour like #2E9BE6" => "Введите цвет вида #2E9BE6",
-        "Clear data" => "Очистить данные",
-        "Delete everything" => "Удалить всё",
-        "Type DELETE to confirm" => "Введите DELETE для подтверждения",
         "Blue" => "Синий",
         "Teal" => "Бирюзовый",
         "Amber" => "Янтарный",
@@ -140,6 +305,8 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         // Sound list.
         "Add from URL" => "Добавить по ссылке",
         "Import" => "Импорт",
+        "Check files" => "Проверить файлы",
+        "Look for sound files that were moved or deleted" => "Искать файлы звуков, которые были перемещены или удалены",
         "Search sounds..." => "Поиск звуков...",
         "Local file" => "Локальный файл",
         "From URL" => "По ссылке",
@@ -153,11 +320,6 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "No favorites yet" => "В избранном пока ничего нет",
         "Click the star on a sound to pin it here." => "Нажмите звёздочку у звука, чтобы он появился здесь.",
         "Your library is empty" => "Библиотека пуста",
-        "Your library, settings and the recently played list are stored here and survive restarts and updates." =>
-            "Библиотека, настройки и список недавно воспроизведённого хранятся здесь и переживают перезапуск и обновление.",
-        "File import is not available on this platform yet." =>
-            "Импорт файлов пока недоступен на этой платформе.",
-        "Play" => "Воспроизвести",
         "Use Import, drop WAV/MP3/MP4 files here, or add a sound from a URL." => "Воспользуйтесь «Импортом», перетащите сюда файлы WAV/MP3/MP4 или добавьте звук по ссылке.",
         "Imported 1 sound" => "Импортирован 1 звук",
         // Row menu.
@@ -213,9 +375,6 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "APPLICATION" => "ПРИЛОЖЕНИЕ",
         "When the window is closed" => "При закрытии окна",
         "Minimize (hotkeys keep working)" => "Свернуть (горячие клавиши продолжают работать)",
-        "A real microphone or headset microphone. Switch this on if you want your voice and VibeDrop's sounds to reach Discord through the one device you choose there. Your voice goes only into the microphone route, never into your headphones. Leave it off if you already send your voice another way (for example Windows \"Listen to this device\")." => "Настоящий микрофон или гарнитура. Включите, если хотите, чтобы ваш голос и звуки VibeDrop попадали в Discord через одно устройство, выбранное там. Ваш голос идёт только в маршрут микрофона и никогда — в наушники. Оставьте выключенным, если голос уже передаёте иначе (например, через «Прослушивать с данного устройства» в Windows).",
-        "Listening to VibeDrop" => "Слушает VibeDrop",
-        "Playing a sound" => "Играет звук",
         "Importing files" => "Импорт файлов",
         "Copy files into the VibeDrop folder" => "Копировать файлы в папку VibeDrop",
         "Removing sounds" => "Удаление звуков",
@@ -253,7 +412,6 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "none" => "нет",
         "default" => "по умолчанию",
         "virtual" => "виртуальный",
-        "(inactive)" => "(не работает)",
         "Sound" => "Звук",
         // Toasts.
         "Hotkey cleared" => "Горячая клавиша удалена",
@@ -287,17 +445,14 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         // Music section.
         "Music" => "Музыка",
         "Music settings" => "Настройки музыки",
-        "Add to Music" => "Добавить в музыку",
+        "Import album" => "Импортировать альбом",
         "Importing..." => "Импорт...",
         "Clear cache" => "Очистить кэш",
-        "Paste a Spotify track, album or playlist link, e.g. https://open.spotify.com/playlist/..." => {
-            "Вставьте ссылку Spotify на трек, альбом или плейлист, например https://open.spotify.com/playlist/..."
+        "Paste a Spotify track or album link, e.g. https://open.spotify.com/album/..." => {
+            "Вставьте ссылку Spotify на трек или альбом, например https://open.spotify.com/album/..."
         }
-        "Paste a Spotify, SoundCloud or YouTube link, or a direct link to an audio file" => {
-            "Вставьте ссылку Spotify, SoundCloud или YouTube либо прямую ссылку на аудиофайл"
-        }
-        "Albums and playlists are grouped; all tracks are downloaded in the background through SoundCloud, then YouTube if needed." => {
-            "Альбомы и плейлисты группируются; все треки скачиваются в фоне через SoundCloud, при необходимости — через YouTube."
+        "Albums are grouped by release; all tracks are downloaded in the background through SoundCloud, then YouTube if needed." => {
+            "Альбомы группируются по релизу; все треки скачиваются в фоне через SoundCloud, при необходимости — через YouTube."
         }
         "Download tools are missing" => "Не хватает программ для скачивания",
         "Not playing" => "Не играет",
@@ -314,14 +469,13 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "Previous track" => "Предыдущий трек",
         "Stop the music" => "Остановить музыку",
         "No music yet" => "Музыки пока нет",
-        "Paste a Spotify track, album or playlist link above; the tracks are downloaded into the music cache and appear here." => {
-            "Вставьте выше ссылку Spotify на трек, альбом или плейлист; треки скачаются в музыкальный кэш и появятся здесь."
+        "Paste a Spotify track or album link above; the tracks are downloaded into the music cache and appear here." => {
+            "Вставьте выше ссылку Spotify на трек или альбом; треки скачаются в музыкальный кэш и появятся здесь."
         }
-        "ALBUMS & PLAYLISTS" => "АЛЬБОМЫ И ПЛЕЙЛИСТЫ",
-        "Select an album or playlist" => "Выберите альбом или плейлист",
+        "ALBUMS" => "АЛЬБОМЫ",
+        "Select an album" => "Выберите альбом",
         "Remove album" => "Удалить альбом",
-        "Remove playlist" => "Удалить плейлист",
-        "Removes it and its cached audio from VibeDrop." => "Удаляет выбранное и его аудиокэш из VibeDrop.",
+        "Removes the album and its cached audio from VibeDrop." => "Удаляет альбом и его аудиокэш из VibeDrop.",
         "Download missing" => "Докачать недостающие",
         "Play all" => "Играть всё",
         "Ready" => "Готово",
@@ -336,7 +490,6 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "Click to try again." => "Нажмите, чтобы повторить.",
         "Check tools" => "Проверить программы",
         "yt-dlp and ffmpeg are ready." => "yt-dlp и ffmpeg готовы.",
-        "MUSIC" => "МУЗЫКА",
         "yt-dlp path" => "Путь к yt-dlp",
         "ffmpeg path" => "Путь к ffmpeg",
         "Spotify Client ID" => "Spotify Client ID",
@@ -346,7 +499,7 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "Optional; stored locally" => "Необязательно; хранится локально",
         "Tools were not checked yet." => "Программы ещё не проверены.",
         "The Music section imports Spotify tracks and albums and downloads their audio with yt-dlp. Leave the paths empty to find both programs on PATH; set them when a portable copy is used." => {
-            "Раздел «Музыка» импортирует треки, альбомы и плейлисты Spotify и скачивает их аудио через yt-dlp. Оставьте пути пустыми, чтобы искать программы в PATH; укажите их, если используете переносную копию."
+            "Раздел «Музыка» импортирует треки и альбомы Spotify и скачивает их аудио через yt-dlp. Оставьте пути пустыми, чтобы искать программы в PATH; укажите их, если используете переносную копию."
         }
         "Environment variables SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are used when the fields are empty. A Client Credentials secret only reads the public catalogue; it is stored in settings.json on this PC." => {
             "Если поля пусты, используются переменные среды SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET. Секрет Client Credentials даёт доступ только на чтение публичного каталога; он хранится в settings.json на этом компьютере."
