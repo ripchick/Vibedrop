@@ -4,3 +4,4 @@ pub mod cache;
 pub mod engine;
 pub mod mixer;
 pub mod routing;
+pub mod tap;

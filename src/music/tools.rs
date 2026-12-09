@@ -14,11 +14,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Where yt-dlp is downloaded (the releases page with the ready-made executables).
-pub const YT_DLP_PAGE: &str = "https://github.com/yt-dlp/yt-dlp/releases";
-/// Where FFmpeg is downloaded (the official download page with the Windows/macOS/Linux builds).
-pub const FFMPEG_PAGE: &str = "https://ffmpeg.org/download.html";
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tools {
     pub yt_dlp: Option<PathBuf>,
@@ -111,22 +106,15 @@ fn is_program(path: &Path) -> bool {
     if !path.is_file() {
         return false;
     }
-    is_program_file(path)
-}
-
-/// Whether an existing file may be executed.
-///
-/// On Windows only known executable extensions are accepted; on Unix-like systems every file
-/// with an executable bit is a program, so the name itself does not matter.
-#[cfg(windows)]
-fn is_program_file(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    matches!(ext.to_ascii_lowercase().as_str(), "exe" | "cmd" | "bat" | "com" | "ps1")
-}
-
-#[cfg(not(windows))]
-fn is_program_file(_path: &Path) -> bool {
-    true
+    #[cfg(windows)]
+    {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        matches!(ext.to_ascii_lowercase().as_str(), "exe" | "cmd" | "bat" | "com" | "ps1")
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
 }
 
 fn in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {

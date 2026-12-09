@@ -6,6 +6,7 @@
 //!
 //! All sample data is interleaved stereo at the mixer's sample rate.
 
+use crate::audio::tap::SampleRing;
 use crate::settings::RetriggerPolicy;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -194,6 +195,8 @@ pub struct Mixer {
     /// Optional live source (the user's microphone) and the sample rate of this output.
     live: Option<Arc<LiveInput>>,
     live_out_rate: u32,
+    /// Optional real-time output tap for the audio visualizer.
+    tap: Option<Arc<SampleRing>>,
 }
 
 fn sanitize_output_gain(g: f32) -> f32 {
@@ -240,7 +243,13 @@ impl Mixer {
             next_id: 1,
             live: None,
             live_out_rate: 48_000,
+            tap: None,
         }
+    }
+
+    /// Attach a real-time output tap (used by the audio visualizer).
+    pub fn set_tap(&mut self, tap: Option<Arc<SampleRing>>) {
+        self.tap = tap;
     }
 
     /// Mix a live source into this output. Its volume is its own (`LiveInput::set_gain`): neither
@@ -418,5 +427,8 @@ impl Mixer {
         drop(live);
         self.limiter = limiter;
         self.out_gain = end;
+        if let Some(tap) = &self.tap {
+            tap.push(&out[..len]);
+        }
     }
 }

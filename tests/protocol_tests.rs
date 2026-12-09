@@ -5,7 +5,6 @@ use vibedrop::protocol::{find_uri_arg, has_supported_scheme, parse_uri, Protocol
 fn play_url(uri: &str) -> String {
     match parse_uri(uri).unwrap_or_else(|e| panic!("{uri} should parse: {e:?}")) {
         ProtocolCommand::Play { url } => url.to_string(),
-        ProtocolCommand::Control(_) => panic!("{uri} is a control command, not an audio URL"),
     }
 }
 
@@ -332,10 +331,7 @@ fn rejects_bad_targets() {
 
 #[test]
 fn http_targets_are_parsed_and_rejected_later_by_the_downloader() {
-    let url = match parse_uri("soundpad://play?url=http%3A%2F%2Fexample.com%2Fa.mp3").unwrap() {
-        ProtocolCommand::Play { url } => url,
-        ProtocolCommand::Control(_) => panic!("expected a URL command"),
-    };
+    let ProtocolCommand::Play { url } = parse_uri("soundpad://play?url=http%3A%2F%2Fexample.com%2Fa.mp3").unwrap();
     assert_eq!(url.scheme(), "http");
     assert!(vibedrop::downloader::validate_url(&url).is_err());
 }

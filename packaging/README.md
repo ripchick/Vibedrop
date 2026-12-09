@@ -1,5 +1,23 @@
 # Packaging
 
+## Windows application icon
+
+All three editions use `vibedrop.ico` for their Explorer/taskbar icon and
+`assets/icon.png` for the native app window. With a GNU Rust target,
+`build.rs` embeds the `.ico` when `windres` is installed. On Windows build
+machines without `windres`, build with `VIBEDROP_SKIP_WINDOWS_RESOURCES=1`
+and then embed the icon into the release executables with:
+
+```powershell
+.\packaging\windows\embed-icons.ps1 -Executables @(
+  '.\target\release\vibedrop-experimental.exe',
+  '.\target\release\vibedrop-tab.exe',
+  '.\target\release\vibedrop-music.exe'
+)
+```
+
+The script uses Windows' resource update API and has no external dependencies.
+
 This directory holds the distribution recipes. **Honest status first:**
 
 | Artifact | Prepared | Built | Verified on the target OS |

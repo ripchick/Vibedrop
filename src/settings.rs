@@ -6,10 +6,6 @@ use crate::library::normalize_hotkey;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-fn default_true() -> bool {
-    true
-}
-
 /// What happens when a sound that is already playing is triggered again.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum RetriggerPolicy {
@@ -29,33 +25,6 @@ pub enum CloseBehavior {
     Exit,
     /// Closing the window minimizes it so hotkeys keep working.
     Minimize,
-}
-
-/// How the sounds in the library are ordered.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum SoundSort {
-    /// Alphabetical, with favourites pinned to the top.
-    #[default]
-    Name,
-    /// Most recently added first.
-    Recent,
-    /// Most played first.
-    Played,
-    /// The order the sounds were added in (drag and drop to rearrange).
-    Custom,
-}
-
-impl SoundSort {
-    pub const ALL: [SoundSort; 4] = [SoundSort::Name, SoundSort::Recent, SoundSort::Played, SoundSort::Custom];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            SoundSort::Name => "Name",
-            SoundSort::Recent => "Recently added",
-            SoundSort::Played => "Most played",
-            SoundSort::Custom => "Custom order",
-        }
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -105,12 +74,9 @@ pub struct Settings {
     pub playback: PlaybackSettings,
     /// Music section: external tool paths, optional Spotify Web API credentials and volume.
     pub music: MusicSettings,
-    /// Order of the sound rows.
-    pub sound_sort: SoundSort,
-    /// Show the floating mini soundboard while the main window is open.
-    pub mini_panel: bool,
-    /// Collection selected the last time the program ran.
-    pub last_collection: String,
+    /// "Music island" (iPhone-Dynamic-Island-style) top-center overlay for now-playing.
+    #[serde(default)]
+    pub music_island_enabled: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -134,9 +100,6 @@ pub struct ThemeSettings {
     pub flash_on_play: bool,
     /// Show a waveform/level meter in the transport strip.
     pub show_level_meter: bool,
-    /// Animate page transitions and hover states.
-    #[serde(default = "default_true")]
-    pub animations: bool,
 }
 
 impl Default for ThemeSettings {
@@ -151,7 +114,6 @@ impl Default for ThemeSettings {
             show_status_bar: true,
             flash_on_play: false,
             show_level_meter: false,
-            animations: true,
         }
     }
 }
@@ -205,6 +167,9 @@ pub struct MusicSettings {
     pub spotify_client_secret: String,
     /// Volume of the Music section, on top of the master and route volumes (0..=1).
     pub volume: f32,
+    /// Track ids marked as favorites in the Music edition (persisted with the settings).
+    #[serde(default)]
+    pub favorites: Vec<String>,
 }
 
 impl Default for MusicSettings {
@@ -215,6 +180,7 @@ impl Default for MusicSettings {
             spotify_client_id: String::new(),
             spotify_client_secret: String::new(),
             volume: 0.8,
+            favorites: Vec::new(),
         }
     }
 }
@@ -243,9 +209,7 @@ impl Default for Settings {
             theme: ThemeSettings::default(),
             playback: PlaybackSettings::default(),
             music: MusicSettings::default(),
-            sound_sort: SoundSort::Name,
-            mini_panel: false,
-            last_collection: String::new(),
+            music_island_enabled: false,
         }
     }
 }
@@ -308,29 +272,14 @@ impl Settings {
         if self.language.trim().is_empty() {
             self.language = "en".to_string();
         }
-        // Appearance. The old blue-black variant is folded into the new warm console.
-        if self.theme.variant == "midnight" {
-            self.theme.variant = "dark".to_string();
-        }
+        // Appearance.
         if !matches!(self.theme.variant.as_str(), "dark" | "midnight" | "light") {
             self.theme.variant = "dark".to_string();
         }
         if !self.theme.accent.is_empty() && !is_hex_color(&self.theme.accent) {
             self.theme.accent.clear();
         }
-        // One-time move to the console identity: the blue shades used by the previous design
-        // would cover the amber/teal signal colours, and very round corners fought the new
-        // square-cornered hardware controls.
-        if matches!(
-            self.theme.accent.to_ascii_lowercase().as_str(),
-            "#2e9be6" | "#4cc2ff" | "#0f76bd" | "#1b8ad8"
-        ) {
-            self.theme.accent.clear();
-        }
-        self.theme.corner_radius = self.theme.corner_radius.clamp(0.0, 12.0);
-        if self.theme.font_scale < 14.0 {
-            self.theme.font_scale = 14.0;
-        }
+        self.theme.corner_radius = self.theme.corner_radius.clamp(0.0, 24.0);
         self.theme.font_scale = if self.theme.font_scale.is_finite() {
             self.theme.font_scale.clamp(12.0, 20.0)
         } else {
@@ -358,7 +307,6 @@ impl Settings {
         trim(&mut self.music.spotify_client_id);
         trim(&mut self.music.spotify_client_secret);
         self.music.volume = clamp_unit(self.music.volume, 0.8);
-        self.last_collection = self.last_collection.trim().chars().take(120).collect();
     }
 
     pub fn load(path: &Path) -> Result<(Settings, LoadStatus), StorageError> {

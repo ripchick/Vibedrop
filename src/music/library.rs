@@ -66,10 +66,6 @@ pub struct MusicTrack {
     /// Page the audio actually came from.
     #[serde(default)]
     pub source_url: Option<String>,
-    /// The page the track is downloaded from, when the track was imported by link
-    /// (SoundCloud, YouTube, a direct file). Then the download does not search for the title.
-    #[serde(default)]
-    pub page_url: Option<String>,
 }
 
 impl MusicTrack {
@@ -97,7 +93,6 @@ impl MusicTrack {
             detail: None,
             source: None,
             source_url: None,
-            page_url: None,
         }
     }
 
@@ -159,23 +154,6 @@ impl MusicTrack {
     }
 }
 
-/// What an imported collection came from. The player treats every collection as a queue; the
-/// kind is only used by the UI (labels, buttons) and survives restarts in `music.json`.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum CollectionKind {
-    #[default]
-    Album,
-    Playlist,
-    Track,
-}
-
-impl CollectionKind {
-    pub fn is_playlist(self) -> bool {
-        matches!(self, CollectionKind::Playlist)
-    }
-}
-
 /// An imported album (or a single track, which is stored as a one-track album).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct MusicAlbum {
@@ -192,9 +170,6 @@ pub struct MusicAlbum {
     pub source_url: String,
     #[serde(default)]
     pub added_at: u64,
-    /// Album, playlist or a single track. Old `music.json` files have no field and load as albums.
-    #[serde(default)]
-    pub kind: CollectionKind,
     #[serde(default)]
     pub tracks: Vec<MusicTrack>,
 }
@@ -210,6 +185,45 @@ impl MusicAlbum {
 
     pub fn track_index(&self, track_id: &str) -> Option<usize> {
         self.tracks.iter().position(|t| t.id == track_id)
+    }
+
+    /// Real cover art for this album, in priority order:
+    ///
+    /// 1. the `cover_url` stored at import time (Spotify/CDN, `http(s)`/`file`/`data` URI);
+    /// 2. a cover image next to the cached audio files (`<track-id>.jpg`, written by `yt-dlp`);
+    /// 3. a conventional artwork file in the same folder (`cover.jpg`, `folder.png`, …).
+    ///
+    /// Returns `None` when no artwork exists — callers draw a neutral placeholder, never invented
+    /// artwork.
+    pub fn cover(&self) -> Option<String> {
+        if let Some(stored) = self.cover_url.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            if let Some(uri) = normalize_cover_reference(stored) {
+                return Some(uri);
+            }
+        }
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for track in &self.tracks {
+            if let Some(path) = &track.path {
+                if let Some(dir) = path.parent() {
+                    if !dirs.iter().any(|d| d == dir) {
+                        dirs.push(dir.to_path_buf());
+                    }
+                    // yt-dlp writes `<track-id>.jpg` when thumbnails are enabled.
+                    for ext in ["jpg", "jpeg", "png", "webp"] {
+                        let candidate = dir.join(format!("{}.{ext}", track.id));
+                        if candidate.is_file() {
+                            return cover_file_uri(&candidate);
+                        }
+                    }
+                }
+            }
+        }
+        for dir in &dirs {
+            if let Some(found) = find_artwork_file(dir) {
+                return cover_file_uri(&found);
+            }
+        }
+        None
     }
 
     pub fn refresh(&mut self) {
@@ -425,6 +439,66 @@ impl MusicLibrary {
     }
 }
 
+/// Accept a stored cover reference (`http(s)`, `data:`, `file:`) or a bare existing file path.
+fn normalize_cover_reference(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("data:")
+        || lower.starts_with("file:")
+        || lower.starts_with("bytes:")
+    {
+        return Some(text.to_string());
+    }
+    let path = Path::new(text);
+    if path.is_file() {
+        cover_file_uri(path)
+    } else {
+        None
+    }
+}
+
+fn cover_file_uri(path: &Path) -> Option<String> {
+    url::Url::from_file_path(path).ok().map(|uri| uri.to_string())
+}
+
+/// Look for conventional artwork names (`cover.jpg`, `folder.png`, `front.webp`, …) in `dir`.
+fn find_artwork_file(dir: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(dir).ok()?;
+    let mut images: Vec<PathBuf> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase());
+        if !matches!(ext.as_deref(), Some("jpg" | "jpeg" | "png" | "webp")) {
+            continue;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if ["cover", "folder", "front", "artwork", "album", "thumb"]
+            .iter()
+            .any(|key| stem.contains(key))
+        {
+            return Some(path);
+        }
+        images.push(path);
+    }
+    // A folder that holds exactly one image is almost certainly its artwork.
+    if images.len() == 1 {
+        images.pop()
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,7 +512,6 @@ mod tests {
             cover_url: None,
             source_url: "https://open.spotify.com/album/sp-1".to_string(),
             added_at: 1,
-            kind: CollectionKind::Album,
             tracks: Vec::new(),
         };
         a.tracks
@@ -520,18 +593,6 @@ mod tests {
     }
 
     #[test]
-    fn older_music_json_without_kind_loads_as_album() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("music.json");
-        let mut value = serde_json::to_value(album()).unwrap();
-        value.as_object_mut().unwrap().remove("kind");
-        let data = serde_json::json!({"version": 1, "albums": [value]});
-        fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
-        let (loaded, _) = MusicLibrary::load(&path).unwrap();
-        assert_eq!(loaded.albums[0].kind, CollectionKind::Album);
-    }
-
-    #[test]
     fn damaged_album_is_skipped_but_others_load() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("music.json");
@@ -541,5 +602,44 @@ mod tests {
         let (lib, status) = MusicLibrary::load(&path).unwrap();
         assert_eq!(lib.albums.len(), 1);
         assert!(matches!(status, LoadStatus::Recovered { .. }));
+    }
+
+    #[test]
+    fn cover_is_resolved_from_the_audio_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("one.mp3");
+        fs::write(&audio, b"ID3fake").unwrap();
+        let artwork = dir.path().join("cover.jpg");
+        fs::write(&artwork, b"\xFF\xD8\xFF\xE0not-a-real-jpeg").unwrap();
+        let mut lib = MusicLibrary::default();
+        let mut a = album();
+        a.tracks[0].status = TrackStatus::Ready;
+        a.tracks[0].path = Some(audio);
+        lib.add_album(a);
+        let cover = lib.albums[0].cover().expect("cover.jpg should be found");
+        assert!(cover.starts_with("file://"));
+        assert!(cover.to_ascii_lowercase().contains("cover.jpg"));
+    }
+
+    #[test]
+    fn track_thumbnail_wins_over_conventional_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let track_id = "abc-123";
+        let audio = dir.path().join(format!("{track_id}.mp3"));
+        fs::write(&audio, b"ID3fake").unwrap();
+        fs::write(dir.path().join("folder.jpg"), b"x").unwrap();
+        fs::write(dir.path().join(format!("{track_id}.jpg")), b"y").unwrap();
+        let mut a = album();
+        a.tracks[0].id = track_id.to_string();
+        a.tracks[0].status = TrackStatus::Ready;
+        a.tracks[0].path = Some(audio);
+        let cover = a.cover().expect("per-track thumbnail");
+        assert!(cover.contains(track_id));
+    }
+
+    #[test]
+    fn missing_artwork_yields_none() {
+        let a = album();
+        assert!(a.cover().is_none());
     }
 }

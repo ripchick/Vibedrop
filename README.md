@@ -65,10 +65,10 @@ built-in virtual sink (PipeWire/PulseAudio) without installing anything.
   including AAC/ALAC decode). For video files the audio track plays; use
   "Extract audio to WAV" in a sound's ••• menu to save the sound as a separate WAV.
   Sounds are capped at 5 minutes.
-- **Music section**: paste a Spotify track, album or playlist link, get the collection grouped with
-  all its tracks, and let VibeDrop download the audio through `yt-dlp` — SoundCloud first (a match
-  is accepted only when its duration is within 15 s of Spotify's), YouTube with "official audio"
-  as the fallback. Per-track states (Queued / Downloading / Ready / Error), a collection queue and
+- **Music section**: paste a Spotify track or album link, get the album grouped with all its
+  tracks, and let VibeDrop download the audio through `yt-dlp` — SoundCloud first (a match is
+  accepted only when its duration is within 15 s of Spotify's), YouTube with "official audio"
+  as the fallback. Per-track states (Queued / Downloading / Ready / Error), an album queue and
   the three repeat modes (Off / All / One) play through the same headphones + microphone routes
   as the soundboard. Metadata needs no account: the public Spotify page is used by default, and
   optional Web API Client ID/Secret makes it more robust. Requires `yt-dlp` and `ffmpeg`
@@ -113,40 +113,6 @@ built-in virtual sink (PipeWire/PulseAudio) without installing anything.
    Free official download: <https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip>
    (or via Settings → VIRTUAL OUTPUT (FREE) → "Download free VB-CABLE", no driver ships
    inside VibeDrop itself).
-
-## Running without a graphics card
-
-VibeDrop picks its graphics renderer at start-up. On Windows it uses Direct3D 12; if no usable
-video adapter is found (a broken driver, or the Microsoft Basic Display Adapter), Windows'
-built-in WARP software rasteriser is used instead. The interface and every function stay the
-same — a software renderer simply redraws fewer frames per second and uses more CPU. The app
-also redraws less often while minimised or out of focus.
-
-To force a renderer, set the environment variable `VIBEDROP_RENDERER` before starting:
-`glow` (OpenGL) or `wgpu` (Direct3D 12 / Metal / Vulkan).
-
-## Command line and portable mode
-
-VibeDrop can be controlled from a terminal, a macro pad or a stream overlay (the commands are
-sent to the already running instance):
-
-```sh
-vibedrop play "My sound"   # play a library sound by name
-vibedrop stop              # stop every sound and the music
-vibedrop next              # next music track
-vibedrop prev              # previous music track
-vibedrop mic               # mute/unmute the microphone route
-vibedrop volume 50         # master volume in percent
-```
-
-Add `--portable` to keep all settings and sounds in a `VibeDrop-data` folder next to the
-executable (useful on a USB stick). Help → About shows the renderer, OS, data folder and a
-button that copies those details to the clipboard.
-
-Sounds can be split into collections (Ctrl+1…9 to switch), labelled with tags and marker
-colours, sorted by name/date/play count or arranged manually. Window → Mini soundboard opens a
-small always-on-top panel with big buttons. The Music page supports shuffle, queue reordering,
-M3U playlists and an offline-only filter.
 
 ## Linux: installation
 
@@ -232,18 +198,6 @@ not affiliated with or endorsed by that owner. VB-CABLE is a freeware product of
 it is not included in this repository and VB-Audio is not affiliated with this project.
 All other trademarks (Discord, PipeWire, PulseAudio, Linux, Windows) belong to their
 respective owners.
-
-The Music section talks to two separate programs that are **not** part of VibeDrop and are
-**not** shipped with it:
-
-* [yt-dlp](https://github.com/yt-dlp/yt-dlp) (The Unlicense) — finds an openly available copy
-  of a track;
-* [FFmpeg](https://ffmpeg.org) — converts it to MP3.
-
-Both are started as ordinary child processes, are not modified and are not linked into
-VibeDrop. Install them yourself; *Settings → Music* has a button for each official download
-page and shows the versions it found. Their licenses are listed in
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Contributors
 

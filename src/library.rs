@@ -104,18 +104,15 @@ pub struct SoundEntry {
     /// Fingerprint of the file content, used to detect duplicates.
     #[serde(default)]
     pub content_hash: Option<u64>,
-    /// Optional collection ("page") this sound belongs to. Empty = the main collection.
+    /// Free-form category (empty = uncategorized).
     #[serde(default)]
-    pub collection: String,
-    /// Free-form labels used for filtering.
+    pub category: String,
+    /// User tags for filtering.
     #[serde(default)]
     pub tags: Vec<String>,
-    /// Optional marker colour (`#RRGGBB`) shown as a dot on the sound row.
+    /// Custom collections this sound belongs to (collection ids).
     #[serde(default)]
-    pub color: Option<String>,
-    /// How many times this sound has been played (all-time, unlike the capped history).
-    #[serde(default)]
-    pub play_count: u64,
+    pub collections: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -123,6 +120,12 @@ pub struct SoundEntry {
 pub struct Library {
     pub version: u32,
     pub entries: Vec<SoundEntry>,
+    /// Named soundboard categories.
+    #[serde(default)]
+    pub categories: Vec<String>,
+    /// Custom sound collections.
+    #[serde(default)]
+    pub collections: Vec<crate::soundboard::Collection>,
 }
 
 impl Default for Library {
@@ -130,8 +133,26 @@ impl Default for Library {
         Self {
             version: 1,
             entries: Vec::new(),
+            categories: Vec::new(),
+            collections: Vec::new(),
         }
     }
+}
+
+fn read_string_vec(v: Option<&serde_json::Value>) -> Vec<String> {
+    v.and_then(serde_json::Value::as_array)
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .unwrap_or_default()
+}
+
+fn read_json_vec<T: serde::de::DeserializeOwned>(v: Option<&serde_json::Value>) -> Vec<T> {
+    v.and_then(serde_json::Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| serde_json::from_value(x.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn io_error(path: &Path, source: io::Error) -> LibraryError {
@@ -177,7 +198,12 @@ impl Library {
                 _ => skipped.push(item),
             }
         }
-        let lib = Library { version, entries };
+        let lib = Library {
+            version,
+            entries,
+            categories: read_string_vec(map.get("categories")),
+            collections: read_json_vec(map.get("collections")),
+        };
         if skipped.is_empty() {
             return Ok((lib, status));
         }
@@ -316,68 +342,6 @@ impl Library {
         e.hotkey = normalized.clone();
         Ok(normalized)
     }
-
-    /// Names of all non-empty collections, sorted for display.
-    pub fn collections(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .entries
-            .iter()
-            .filter(|e| !e.collection.trim().is_empty())
-            .map(|e| e.collection.trim().to_string())
-            .collect();
-        names.sort();
-        names.dedup();
-        names
-    }
-
-    /// Sounds of one collection. An empty name means the main collection.
-    pub fn in_collection(&self, name: &str) -> Vec<&SoundEntry> {
-        self.entries
-            .iter()
-            .filter(|e| e.collection.trim() == name.trim())
-            .collect()
-    }
-
-    pub fn set_collection(&mut self, id: &str, name: &str) -> Result<(), LibraryError> {
-        let e = self
-            .get_mut(id)
-            .ok_or_else(|| LibraryError::UnknownSound(id.to_string()))?;
-        e.collection = name.trim().to_string();
-        Ok(())
-    }
-
-    pub fn set_tags(&mut self, id: &str, tags: Vec<String>) -> Result<(), LibraryError> {
-        let e = self
-            .get_mut(id)
-            .ok_or_else(|| LibraryError::UnknownSound(id.to_string()))?;
-        let mut tags: Vec<String> = tags
-            .into_iter()
-            .map(|t| t.trim().to_lowercase())
-            .filter(|t| !t.is_empty())
-            .collect();
-        tags.sort();
-        tags.dedup();
-        e.tags = tags;
-        Ok(())
-    }
-
-    pub fn set_color(&mut self, id: &str, color: Option<String>) -> Result<(), LibraryError> {
-        let e = self
-            .get_mut(id)
-            .ok_or_else(|| LibraryError::UnknownSound(id.to_string()))?;
-        e.color = color.filter(|c| {
-            let c = c.trim();
-            (c.len() == 7 || c.len() == 4) && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
-        });
-        Ok(())
-    }
-
-    /// Called once per actual playback, from the single place where sounds start.
-    pub fn note_play(&mut self, id: &str) {
-        if let Some(e) = self.get_mut(id) {
-            e.play_count = e.play_count.saturating_add(1);
-        }
-    }
 }
 
 /// Check that the file behind an entry still exists and is non-empty.
@@ -463,10 +427,9 @@ pub fn import_file(src: &Path, managed_dir: Option<&Path>, source: ImportSource)
         added_at: unix_now(),
         volume: 1.0,
         content_hash,
-        collection: String::new(),
+        category: String::new(),
         tags: Vec::new(),
-        color: None,
-        play_count: 0,
+        collections: Vec::new(),
     })
 }
 
