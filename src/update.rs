@@ -48,7 +48,8 @@ impl UpdateChecker {
     /// Load the saved state and start a background check. `state_path` is usually
     /// `<user data>/update-state.json`.
     pub fn start(state_path: PathBuf) -> Self {
-        let (saved, _) = crate::fsutil::load_json::<SavedState>(&state_path).unwrap_or_default();
+        let (saved, _) = crate::fsutil::load_json::<SavedState>(&state_path)
+            .unwrap_or_else(|_| (SavedState::default(), crate::fsutil::LoadStatus::Missing));
         let checker = Self {
             status: Arc::new(Mutex::new(UpdateStatus::Checking)),
             release: Arc::new(Mutex::new(None)),

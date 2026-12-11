@@ -394,7 +394,6 @@ fn ru_lookup(text: &str) -> Option<&'static str> {
         "Discord is not running — VibeDrop keeps retrying in the background" => "Discord не запущен — VibeDrop продолжает пытаться в фоне",
         "Shows the playing sound or track with its progress and the current edition. VibeDrop reconnects automatically when Discord starts." => "Показывает играющий звук или трек с прогрессом и текущее издание. VibeDrop подключается автоматически, когда Discord запускается.",
         "To show the app icon, upload assets/icon.png to the Discord Developer Portal as an Art Asset named logo." => "Чтобы показывать иконку приложения, загрузите assets/icon.png в Discord Developer Portal как Art Asset с именем logo.",
-        "Paused" => "Пауза",
         // Settings: updates (persistent banner, not a toast).
         "UPDATES" => "ОБНОВЛЕНИЯ",
         "Update check" => "Проверка обновлений",
