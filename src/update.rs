@@ -5,7 +5,7 @@
 //! the session, or skips that version permanently.
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -123,7 +123,7 @@ fn check_once(
     status: &Mutex<UpdateStatus>,
     release_slot: &Mutex<Option<Release>>,
     saved: &Mutex<SavedState>,
-    state_path: &PathBuf,
+    state_path: &Path,
 ) {
     match fetch_latest() {
         Ok(release) => {
