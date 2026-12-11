@@ -291,11 +291,43 @@ impl Lyrics {
     }
 }
 
+/// A real track found by searching remembered lyric text. Never invented.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LyricMatch {
+    pub title: String,
+    pub artist: String,
+    /// A short excerpt around the matched line.
+    pub snippet: String,
+}
+
 /// A lyrics provider. Implementations must **not fabricate** lyrics.
 pub trait LyricsProvider {
     fn name(&self) -> &str;
     /// Lookup lyrics for a track; `None` when not found / unreachable. Blocking (call off-thread).
     fn fetch(&self, artist: &str, title: &str, album: &str, duration_secs: Option<u64>) -> Option<Lyrics>;
+    /// Search by a remembered lyric line. Providers without a search endpoint return no results.
+    fn search(&self, _query: &str) -> Vec<LyricMatch> {
+        Vec::new()
+    }
+}
+
+/// Search lyrics across the given providers. Deduped by title + artist.
+pub fn search_by_lyrics(query: &str, providers: &[&dyn LyricsProvider]) -> Vec<LyricMatch> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut results = Vec::new();
+    for provider in providers {
+        for hit in provider.search(query) {
+            if !results.iter().any(|old: &LyricMatch| {
+                old.title.eq_ignore_ascii_case(&hit.title) && old.artist.eq_ignore_ascii_case(&hit.artist)
+            }) {
+                results.push(hit);
+            }
+        }
+    }
+    results
 }
 
 /// LRCLIB provider — free, legal, no API key. https://lrclib.net
@@ -382,6 +414,50 @@ impl LyricsProvider for LrcLib {
         }
         let entry: LrcLibEntry = resp.json().ok()?;
         entry.into_lyrics()
+    }
+
+    fn search(&self, query: &str) -> Vec<LyricMatch> {
+        let client = match self.client() {
+            Some(c) => c,
+            None => return Vec::new(),
+        };
+        let response = match client
+            .get(format!("{}/api/search", self.base))
+            .query(&[("q", query)])
+            .send()
+        {
+            Ok(r) => r,
+            Err(_) => return Vec::new(),
+        };
+        if !response.status().is_success() {
+            return Vec::new();
+        }
+        let entries: Vec<LrcLibEntry> = match response.json() {
+            Ok(v) => v,
+            Err(_) => return Vec::new(),
+        };
+        let needle = query.to_lowercase();
+        entries
+            .into_iter()
+            .filter_map(|entry| {
+                let title = entry.track_name.clone();
+                let artist = entry.artist_name.clone();
+                let text = entry
+                    .plain_lyrics
+                    .as_deref()
+                    .or(entry.synced_lyrics.as_deref())?
+                    .to_string();
+                let pos = text.to_lowercase().find(&needle)?;
+                let start = text[..pos].rfind('\n').map(|i| i + 1).unwrap_or(0);
+                let line = &text[start..];
+                let end = line.find('\n').unwrap_or(line.len());
+                Some(LyricMatch {
+                    title,
+                    artist,
+                    snippet: line[..end].trim().chars().take(90).collect(),
+                })
+            })
+            .collect()
     }
 }
 

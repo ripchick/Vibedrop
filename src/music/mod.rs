@@ -26,6 +26,30 @@ pub use playlists::{Playlist, PlaylistLibrary};
 pub use spotify::{FetchedEntity, SpotifyKind, SpotifyLink};
 pub use tools::Tools;
 
+/// Search scope for the standalone Music edition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchMode {
+    Title,
+    Artist,
+    Album,
+    Keyword,
+    Lyrics,
+}
+
+impl SearchMode {
+    pub const ALL: [Self; 5] = [Self::Title, Self::Artist, Self::Album, Self::Keyword, Self::Lyrics];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Title => "Title",
+            Self::Artist => "Artist",
+            Self::Album => "Album",
+            Self::Keyword => "Keywords",
+            Self::Lyrics => "Lyrics",
+        }
+    }
+}
+
 /// Case-insensitive substring match against a track title only. Punctuation and whitespace
 /// differences are ignored so title search stays forgiving without crossing metadata fields.
 pub fn title_matches(title: &str, query: &str) -> bool {
