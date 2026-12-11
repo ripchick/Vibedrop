@@ -194,6 +194,8 @@ fn fetch_latest() -> Result<Release, String> {
 
 /// Compare dotted numeric versions; non-numeric suffixes (e.g. `-beta`) are ignored.
 fn version_newer(remote: &str, current: &str) -> bool {
+    let remote = remote.trim().trim_start_matches(['v', 'V']);
+    let current = current.trim().trim_start_matches(['v', 'V']);
     fn parts(s: &str) -> Vec<u64> {
         s.split(['.', '-', '+'])
             .map(|piece| piece.chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
