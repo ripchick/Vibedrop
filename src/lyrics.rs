@@ -296,6 +296,10 @@ impl Lyrics {
 pub struct LyricMatch {
     pub title: String,
     pub artist: String,
+    pub album: String,
+    pub duration_secs: Option<u64>,
+    pub cover_url: Option<String>,
+    pub source_url: Option<String>,
     /// A short excerpt around the matched line.
     pub snippet: String,
 }
@@ -367,6 +371,10 @@ struct LrcLibEntry {
     track_name: String,
     #[serde(default, rename = "artistName")]
     artist_name: String,
+    #[serde(default, rename = "albumName")]
+    album_name: String,
+    #[serde(default)]
+    duration: Option<u64>,
     #[serde(default, rename = "plainLyrics")]
     plain_lyrics: Option<String>,
     #[serde(default, rename = "syncedLyrics")]
@@ -442,6 +450,8 @@ impl LyricsProvider for LrcLib {
             .filter_map(|entry| {
                 let title = entry.track_name.clone();
                 let artist = entry.artist_name.clone();
+                let album = entry.album_name.clone();
+                let duration_secs = entry.duration;
                 let text = entry
                     .plain_lyrics
                     .as_deref()
@@ -454,6 +464,10 @@ impl LyricsProvider for LrcLib {
                 Some(LyricMatch {
                     title,
                     artist,
+                    album,
+                    duration_secs,
+                    cover_url: None,
+                    source_url: None,
                     snippet: line[..end].trim().chars().take(90).collect(),
                 })
             })
