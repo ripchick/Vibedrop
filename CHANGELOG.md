@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.30.0
+
+### Added
+- **Online music search** (Music → Search → **YouTube + SoundCloud**): find tracks by title
+  or a remembered lyric fragment and add results to the library. Runs through `yt-dlp`;
+  `yt-dlp` and `ffmpeg` are configured in Music settings.
+- **Persistent update notices**: VibeDrop checks GitHub Releases in the background and shows
+  a banner that stays until you open the release, snooze it for the session or skip that
+  version. A header badge and an "Updates" card in Settings keep it visible.
+
+### Changed
+- **Discord Rich Presence** now shows the playing sound or track with elapsed and remaining
+  time, the current edition and version, and reconnects automatically when Discord starts.
+  The connection state is visible in the header and under Settings → Discord Status.
+- All three standalone editions share version `0.30.0`.
+
+### Removed
+- **Per-app Volume Mixer**: the panel, the `volume-mixer` Cargo feature and the Windows WASAPI
+  adapter are gone. The core software mixer (limiter and soft clipper) is unchanged.
+
 ## Unreleased
 
 ### Added

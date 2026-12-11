@@ -1,6 +1,6 @@
 [package]
 name = "vibedrop-music"
-version = "2.0.0"
+version = "0.30.0"
 edition = "2021"
 description = "Vibedrop Music — standalone Music Player edition"
 license = "Apache-2.0"

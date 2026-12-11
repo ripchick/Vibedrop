@@ -1,8 +1,11 @@
 //! Discord Rich Presence over the local IPC endpoint (named pipe / Unix socket).
 //!
-//! Shows "VibeDrop" in Discord's activity list and, while a sound plays, what is
-//! currently playing with the elapsed time (like Spotify). If Discord is not running,
-//! the worker simply retries quietly.
+//! Shows what VibeDrop is doing: the playing sound or track, its position and remaining time,
+//! the edition and a short hint. Updates are pushed from the UI thread; the worker keeps the
+//! activity fresh and reconnects automatically if Discord restarts.
+//!
+//! No driver, no network access and no Discord login are involved — this is only the local
+//! IPC socket that Discord opens for Rich Presence clients.
 
 use crossbeam_channel::{Receiver, Sender};
 use std::io::{Read, Write};
@@ -11,6 +14,8 @@ use std::time::Duration;
 
 pub const CLIENT_ID: &str = "1569429358538526820";
 const ACTIVITY_NAME: &str = "VibeDrop";
+const RECONNECT_DELAY: Duration = Duration::from_secs(5);
+const REFRESH_INTERVAL: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiscordStatus {
@@ -19,26 +24,90 @@ pub enum DiscordStatus {
     Connected,
 }
 
-#[derive(Clone)]
-struct Presence {
-    details: Option<String>,
-    state: Option<String>,
-    started: Option<i64>,
+/// What kind of activity is being shown. Drives the RPC `type` field and the small badge text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityKind {
+    Sound,
+    Music,
+    Idle,
+}
+
+impl ActivityKind {
+    fn rpc_type(self) -> u8 {
+        match self {
+            Self::Sound | Self::Music => 2, // "Listening"
+            Self::Idle => 0,                // "Playing" (a quiet idle card)
+        }
+    }
+
+    fn badge(self) -> &'static str {
+        match self {
+            Self::Sound => "Soundboard",
+            Self::Music => "Music",
+            Self::Idle => "Idle",
+        }
+    }
+}
+
+/// A single presence update. `started`/`ends_at` are Unix seconds; Discord draws a progress bar
+/// when both are present.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Activity {
+    pub kind: ActivityKind,
+    pub details: Option<String>,
+    pub state: Option<String>,
+    pub started: Option<i64>,
+    pub ends_at: Option<i64>,
+    /// Edition/app version shown on the large icon.
+    pub context: Option<String>,
+}
+
+impl Activity {
+    pub fn idle(context: impl Into<String>) -> Self {
+        Self {
+            kind: ActivityKind::Idle,
+            details: None,
+            state: None,
+            started: None,
+            ends_at: None,
+            context: Some(context.into()),
+        }
+    }
+
+    pub fn playing(
+        kind: ActivityKind,
+        title: impl Into<String>,
+        state: Option<String>,
+        started: Option<i64>,
+        ends_at: Option<i64>,
+        context: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind,
+            details: Some(title.into()),
+            state,
+            started,
+            ends_at,
+            context: Some(context.into()),
+        }
+    }
 }
 
 pub struct DiscordPresence {
-    tx: Sender<Presence>,
+    tx: Sender<Activity>,
     status: Arc<Mutex<DiscordStatus>>,
 }
 
 impl DiscordPresence {
+    /// Start the background worker. If Discord is not running it retries quietly.
     pub fn start() -> Self {
-        let (tx, rx) = crossbeam_channel::unbounded::<Presence>();
+        let (tx, rx) = crossbeam_channel::unbounded::<Activity>();
         let status = Arc::new(Mutex::new(DiscordStatus::Connecting));
-        let thread_status = Arc::clone(&status);
-        std::thread::spawn(move || {
-            worker(rx, thread_status);
-        });
+        let worker_status = Arc::clone(&status);
+        std::thread::Builder::new()
+            .name("vibedrop-discord".to_string())
+            .spawn(move || worker(rx, worker_status))
+            .ok();
         Self { tx, status }
     }
 
@@ -46,17 +115,22 @@ impl DiscordPresence {
         *self.status.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Non-blocking; drops the update if the worker is busy.
-    pub fn set(&self, details: Option<String>, state: Option<String>, started: Option<i64>) {
-        let _ = self.tx.try_send(Presence {
-            details,
-            state,
-            started,
-        });
+    /// Non-blocking: the newest state always wins, the worker coalesces rapid updates.
+    pub fn set(&self, activity: Activity) {
+        let _ = self.tx.try_send(activity);
     }
 
-    pub fn clear(&self) {
-        self.set(None, None, None);
+    /// Show a quiet idle card instead of the last played sound.
+    pub fn clear(&self, context: impl Into<String>) {
+        self.set(Activity::idle(context));
+    }
+}
+
+impl Drop for DiscordPresence {
+    fn drop(&mut self) {
+        // Best effort: the worker may already be between connections, but the socket closes
+        // with the process anyway.
+        self.clear("VibeDrop");
     }
 }
 
@@ -67,7 +141,7 @@ enum Transport {
     Unix(std::os::unix::net::UnixStream),
 }
 
-impl std::io::Read for Transport {
+impl Read for Transport {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
             #[cfg(windows)]
@@ -78,7 +152,7 @@ impl std::io::Read for Transport {
     }
 }
 
-impl std::io::Write for Transport {
+impl Write for Transport {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         match self {
             #[cfg(windows)]
@@ -97,48 +171,53 @@ impl std::io::Write for Transport {
     }
 }
 
-fn worker(rx: Receiver<Presence>, status: Arc<Mutex<DiscordStatus>>) {
+fn set_status(status: &Mutex<DiscordStatus>, value: DiscordStatus) {
+    *status.lock().unwrap_or_else(|e| e.into_inner()) = value;
+}
+
+fn worker(rx: Receiver<Activity>, status: Arc<Mutex<DiscordStatus>>) {
     let pid = std::process::id();
-    let mut last: Option<Presence> = None;
+    let mut last: Option<Activity> = None;
     loop {
         let mut stream = match connect() {
             Some(s) => s,
             None => {
-                *status.lock().unwrap_or_else(|e| e.into_inner()) = DiscordStatus::Unavailable;
-                std::thread::sleep(Duration::from_secs(10));
+                set_status(&status, DiscordStatus::Unavailable);
+                std::thread::sleep(RECONNECT_DELAY);
                 continue;
             }
         };
-        *status.lock().unwrap_or_else(|e| e.into_inner()) = DiscordStatus::Connecting;
+        set_status(&status, DiscordStatus::Connecting);
         if handshake(&mut stream).is_err() {
-            std::thread::sleep(Duration::from_secs(5));
+            tracing::debug!("discord: handshake failed, retrying");
+            std::thread::sleep(RECONNECT_DELAY);
             continue;
         }
-        *status.lock().unwrap_or_else(|e| e.into_inner()) = DiscordStatus::Connected;
-        // Keep the activity fresh: the app pushes updates on change, the worker also
-        // re-sends every 15 s so the elapsed readout stays alive.
-        let mut last_sent = std::time::Instant::now() - Duration::from_secs(15);
-        let mut last_sent_presence: Option<Presence> = None;
+        set_status(&status, DiscordStatus::Connected);
+        let mut last_sent = std::time::Instant::now() - REFRESH_INTERVAL;
+        let mut last_sent_activity: Option<Activity> = None;
         loop {
-            while let Ok(p) = rx.try_recv() {
-                last = Some(p);
+            // Waking on updates avoids a busy loop while still refreshing the elapsed readout.
+            if let Ok(activity) = rx.recv_timeout(Duration::from_millis(200)) {
+                last = Some(activity);
             }
             let now = std::time::Instant::now();
-            let changed = match (&last, &last_sent_presence) {
-                (Some(a), Some(b)) => a.details != b.details || a.state != b.state || a.started != b.started,
+            let changed = match (&last, &last_sent_activity) {
+                (Some(a), Some(b)) => a != b,
                 (Some(_), None) => true,
                 (None, Some(_)) => true,
                 (None, None) => false,
             };
-            if changed || now.duration_since(last_sent) >= Duration::from_secs(15) {
-                let presence = last.clone();
-                if send_activity(&mut stream, pid, presence.as_ref()).is_err() {
+            if changed || now.duration_since(last_sent) >= REFRESH_INTERVAL {
+                let payload = last.as_ref().map(activity_json);
+                if send_activity(&mut stream, pid, payload.as_deref()).is_err() {
+                    tracing::debug!("discord: connection lost, reconnecting");
+                    set_status(&status, DiscordStatus::Unavailable);
                     break;
                 }
                 last_sent = now;
-                last_sent_presence = last.clone();
+                last_sent_activity = last.clone();
             }
-            std::thread::sleep(Duration::from_millis(400));
         }
     }
 }
@@ -148,53 +227,58 @@ fn nonce() -> String {
 }
 
 fn write_frame(stream: &mut impl Write, opcode: u32, payload: &str) -> std::io::Result<()> {
-    let len = payload.len() as u32;
     stream.write_all(&opcode.to_le_bytes())?;
-    stream.write_all(&len.to_le_bytes())?;
+    stream.write_all(&(payload.len() as u32).to_le_bytes())?;
     stream.write_all(payload.as_bytes())?;
     stream.flush()
-}
-
-fn read_frame(stream: &mut impl Read) -> std::io::Result<(u32, Vec<u8>)> {
-    let mut header = [0u8; 8];
-    stream.read_exact(&mut header)?;
-    let opcode = u32::from_le_bytes(header[0..4].try_into().unwrap());
-    let len = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
-    let mut payload = vec![0u8; len];
-    stream.read_exact(&mut payload)?;
-    Ok((opcode, payload))
 }
 
 /// Discord's local RPC handshake: `{"v":1,"client_id":"..."}` as opcode 0.
 fn handshake(stream: &mut Transport) -> std::io::Result<()> {
     let payload = format!("{{\"v\":1,\"client_id\":\"{CLIENT_ID}\"}}");
-    write_frame(stream, 0, &payload)?;
-    // READY frame comes right after the handshake.
-    let _ = read_frame(stream);
-    Ok(())
+    write_frame(stream, 0, &payload)
 }
 
-fn send_activity(stream: &mut Transport, pid: u32, presence: Option<&Presence>) -> std::io::Result<()> {
-    let activity = match presence {
-        Some(p) if p.details.is_some() => {
-            let details = p.details.as_deref().unwrap_or_default();
-            let state = p.state.as_deref().unwrap_or_default();
-            let timestamps = match p.started {
-                Some(s) => format!(",\"timestamps\":{{\"start\":{s}}}"),
-                None => String::new(),
-            };
-            format!(
-                "{{\"name\":\"{ACTIVITY_NAME}\",\"type\":2,\"application_id\":\"{CLIENT_ID}\",\
-                 \"details\":{},\"state\":{},\"assets\":{{\"large_image\":\"logo\"}}{timestamps},\
-                 \"instance\":true}}",
-                json_str(details),
-                json_str(state),
-            )
+/// Build the activity JSON. All user-controlled text goes through `json_str`.
+fn activity_json(activity: &Activity) -> String {
+    let large_text = activity
+        .context
+        .clone()
+        .unwrap_or_else(|| format!("VibeDrop · {}", activity.kind.badge()));
+    let small_text = activity.kind.badge();
+    let mut json = format!(
+        "{{\"name\":{},\"type\":{},\"application_id\":{},\
+         \"assets\":{{\"large_image\":\"logo\",\"large_text\":{},\
+         \"small_image\":\"logo\",\"small_text\":{}}},\"instance\":true",
+        json_str(ACTIVITY_NAME),
+        activity.kind.rpc_type(),
+        json_str(CLIENT_ID),
+        json_str(&large_text),
+        json_str(small_text),
+    );
+    if let Some(title) = &activity.details {
+        json.push_str(&format!(",\"details\":{}", json_str(title)));
+    }
+    if let Some(state) = &activity.state {
+        json.push_str(&format!(",\"state\":{}", json_str(state)));
+    }
+    match (activity.started, activity.ends_at) {
+        (Some(started), Some(end)) if end > started => {
+            json.push_str(&format!(",\"timestamps\":{{\"start\":{started},\"end\":{end}}}"));
         }
-        _ => format!(
-            "{{\"name\":\"{ACTIVITY_NAME}\",\"type\":0,\"application_id\":\"{CLIENT_ID}\",\
-             \"assets\":{{\"large_image\":\"logo\"}},\"instance\":true}}"
-        ),
+        (Some(started), _) => {
+            json.push_str(&format!(",\"timestamps\":{{\"start\":{started}}}"));
+        }
+        _ => {}
+    }
+    json.push('}');
+    json
+}
+
+fn send_activity(stream: &mut Transport, pid: u32, activity: Option<&str>) -> std::io::Result<()> {
+    let activity = match activity {
+        Some(json) => json.to_string(),
+        None => "null".to_string(),
     };
     let payload = format!(
         "{{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"{}\",\"args\":{{\"pid\":{pid},\"activity\":{activity}}}}}",
@@ -251,11 +335,39 @@ fn connect() -> Option<Transport> {
     for dir in candidates {
         for i in 0..10 {
             if let Ok(stream) = UnixStream::connect(dir.join(format!("discord-ipc-{i}"))) {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                 return Some(Transport::Unix(stream));
             }
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_json_escapes_user_text() {
+        let a = Activity::playing(
+            ActivityKind::Sound,
+            "a \"quote\" & <tag>",
+            Some("C:\\music".to_string()),
+            Some(100),
+            Some(145),
+            "VibeDrop 0.30.0",
+        );
+        let json = activity_json(&a);
+        assert!(json.contains("\\\"quote\\\""));
+        assert!(json.contains("C:\\\\music"));
+        assert!(json.contains("\"start\":100,\"end\":145"));
+        assert!(json.contains("Soundboard"));
+    }
+
+    #[test]
+    fn idle_activity_has_no_timestamps() {
+        let json = activity_json(&Activity::idle("VibeDrop"));
+        assert!(!json.contains("timestamps"));
+        assert!(json.contains("\"type\":0"));
+    }
 }

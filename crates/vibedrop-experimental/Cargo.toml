@@ -1,8 +1,8 @@
 [package]
 name = "vibedrop-experimental"
-version = "2.0.0"
+version = "0.30.0"
 edition = "2021"
-description = "Vibedrop Experimental — full Audio Hub (Soundboard + Music + Visualizer + Lyrics + Volume Mixer)"
+description = "Vibedrop Experimental — full Audio Hub (Soundboard + Music + Visualizer + Lyrics)"
 license = "Apache-2.0"
 
 [[bin]]
@@ -10,7 +10,7 @@ name = "vibedrop-experimental"
 path = "src/main.rs"
 
 [dependencies]
-vibedrop = { path = "../..", features = ["soundboard", "music", "visualizer", "lyrics", "volume-mixer"] }
+vibedrop = { path = "../..", features = ["soundboard", "music", "visualizer", "lyrics"] }
 eframe = "0.29"
 egui_extras = { version = "0.29", default-features = false, features = ["file", "image", "http"] }
 crossbeam-channel = "0.5"

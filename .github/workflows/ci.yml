@@ -53,8 +53,8 @@ jobs:
       # Tests do not need audio devices or a display: device enumeration degrades to
       # empty lists by design, GUI code is not driven in tests.
       - name: cargo test
-        run: cargo test --all-targets --locked
+        run: cargo test --workspace --all-targets --locked
 
       - name: cargo clippy
         # Reasonable strictness: deny warnings by default, keep pedantic/nursery off.
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings

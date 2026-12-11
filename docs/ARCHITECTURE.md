@@ -26,7 +26,6 @@ vibedrop2 (workspace root)
 │   │   └── history.rs           music listening history + quick replay
 │   ├── visualizer.rs (feature `visualizer`)   real-signal spectrum + waveform, FFT, modes
 │   ├── lyrics.rs    (feature `lyrics`)        LRC synced + plain, cache, LRCLIB, search-by-lyrics
-│   ├── volume_mixer.rs (feature `volume-mixer`) per-app volume; Windows WASAPI adapter
 │   ├── edition.rs               Edition enum + per-edition feature sets
 │   ├── settings.rs             shared settings schema (tolerant, sanitized, per-edition file)
 │   ├── paths.rs                shared data root + per-edition settings + migration
@@ -45,14 +44,13 @@ vibedrop2 (workspace root)
 ## Editions
 
 * **Vibedrop Experimental** — full Audio Hub. `vibedrop` core with `soundboard` + `music` +
-  `visualizer` + `lyrics` + `volume-mixer`. Original full UI (Library / Favorites / **Music** /
-  History / **Volume Mixer** / Settings), now with real cover art, album header artwork, a
-  lyrics panel (sidecar/cache/LRCLIB), title + lyric-fragment search and the top-centre music
-  island; shuffle + mini-player + global media hotkeys.
+  `visualizer` + `lyrics`. Original full UI (Library / Favorites / **Music** / History / Settings),
+  now with real cover art, album header artwork, a lyrics panel (sidecar/cache/LRCLIB), title +
+  lyric-fragment search and the top-centre music island; shuffle + mini-player + global media hotkeys.
 * **Vibedrop Tab** — soundboard only. `vibedrop` with `default-features = false`,
-  `features = ["soundboard","volume-mixer"]`. The `music`, `lyrics`, `visualizer` modules are
+  `features = ["soundboard"]`. The `music`, `lyrics`, `visualizer` modules are
   **not compiled**. Own midnight-blue/violet identity and information architecture: painted sound
-  pads, collections/categories/tags sidebar, search + sort, compact/ultra modes, per-app mixer.
+  pads, collections/categories/tags sidebar, search + sort, compact/ultra modes.
 * **Vibedrop Music** — music only. `vibedrop` with `default-features = false`,
   `features = ["music","visualizer","lyrics"]`. Own near-black/amber identity and information
   architecture: nav sidebar, home hero + shelves, search (title/artist/album/keywords/lyrics),
@@ -71,7 +69,7 @@ load unneeded modules.** Cargo feature flags + `#[cfg(feature=...)]`.
 Shared (common infrastructure): Audio Engine; settings schema; user-data persistence; input/output
 device management; shared UI kit; global hotkey system; logging/error handling.
 
-Independent functional modules: Soundboard; Music Player; Audio Visualizer; Lyrics; Volume Mixer.
+Independent functional modules: Soundboard; Music Player; Audio Visualizer; Lyrics.
 
 ## Build configurations
 

@@ -22,6 +22,7 @@ use vibedrop::audio::routing::{
     explain_device_list, filter_route_output_names, find_paired_input, is_virtual_device, sort_for_mic_route,
     sort_for_voice_input, DeviceKind,
 };
+use vibedrop::discord::{Activity, ActivityKind, DiscordStatus};
 use vibedrop::downloader::{self, DownloadEvent, DownloadHandle};
 use vibedrop::errors::DownloadError;
 use vibedrop::fsutil::unix_now;
@@ -98,25 +99,17 @@ enum Page {
     Library,
     Favorites,
     History,
-    Mixer,
     Settings,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [
-        Page::Library,
-        Page::Favorites,
-        Page::History,
-        Page::Mixer,
-        Page::Settings,
-    ];
+    const ALL: [Page; 4] = [Page::Library, Page::Favorites, Page::History, Page::Settings];
 
     fn title(self) -> &'static str {
         match self {
             Page::Library => "Library",
             Page::Favorites => "Favorites",
             Page::History => "History",
-            Page::Mixer => "Volume Mixer",
             Page::Settings => "Settings",
         }
     }
@@ -126,7 +119,6 @@ impl Page {
             Page::Library => Icon::Library,
             Page::Favorites => Icon::Star,
             Page::History => Icon::History,
-            Page::Mixer => Icon::Volume,
             Page::Settings => Icon::Settings,
         }
     }
@@ -395,15 +387,13 @@ pub struct VibeDropApp {
     sound_category_buf: String,
     collection_name_buf: String,
     music_visualizer: vibedrop::visualizer::Visualizer,
-    mixer: Box<dyn vibedrop::volume_mixer::VolumeMixer>,
-    mixer_sessions: Vec<vibedrop::volume_mixer::AudioSession>,
-    mixer_refreshed_at: Instant,
     /// Lyrics of the current track (local sidecar → cache → LRCLIB).
     lyrics: Option<Lyrics>,
     lyrics_track: Option<String>,
     show_lyrics: bool,
 
     discord: vibedrop::discord::DiscordPresence,
+    update: vibedrop::update::UpdateChecker,
     applied_theme: vibedrop::settings::ThemeSettings,
 
     rename: Option<RenameDialog>,
@@ -474,6 +464,7 @@ impl VibeDropApp {
         }
         let applied_theme = settings.theme.clone();
         let discord = vibedrop::discord::DiscordPresence::start();
+        let update = vibedrop::update::UpdateChecker::start(paths.settings_file.with_file_name("update-state.json"));
         let missing: HashSet<String> = library
             .entries
             .iter()
@@ -553,13 +544,11 @@ impl VibeDropApp {
             sound_category_buf: String::new(),
             collection_name_buf: String::new(),
             music_visualizer,
-            mixer: vibedrop::volume_mixer::platform_mixer(),
-            mixer_sessions: Vec::new(),
-            mixer_refreshed_at: Instant::now() - Duration::from_secs(3),
             lyrics: None,
             lyrics_track: None,
             show_lyrics: false,
             discord,
+            update,
             applied_theme,
             rename: None,
             hotkey_dialog: None,
@@ -2234,7 +2223,6 @@ impl VibeDropApp {
                                     for page in Page::ALL {
                                         let label = match page {
                                             Page::Library => lang::t(&lang, "My sounds"),
-                                            Page::Mixer => lang::t(&lang, "Mixer"),
                                             _ => lang::t(&lang, page.title()),
                                         };
                                         if theme::rail_button(ui, page.icon(), label, self.page == page).clicked() {
@@ -2346,7 +2334,6 @@ impl VibeDropApp {
                     for page in Page::ALL {
                         let label = match page {
                             Page::Library => lang::t(&lang, "My sounds"),
-                            Page::Mixer => lang::t(&lang, "Mixer"),
                             _ => lang::t(&lang, page.title()),
                         };
                         let icon = if page == Page::Library { Icon::Home } else { page.icon() };
@@ -2661,8 +2648,38 @@ impl VibeDropApp {
                                 .size(12.5)
                                 .color(theme::c_text_dim()),
                         );
-                        if self.discord.status() == vibedrop::discord::DiscordStatus::Connected {
-                            ui.label(RichText::new("Discord").size(12.5).color(theme::c_accent()));
+                        let (label, color, tip) = match self.discord.status() {
+                            DiscordStatus::Connected => (
+                                "Discord active",
+                                theme::c_accent(),
+                                "Discord Rich Presence shows what you play",
+                            ),
+                            DiscordStatus::Connecting => (
+                                "Discord connecting",
+                                theme::c_text_dim(),
+                                "Waiting for Discord to open its local presence socket",
+                            ),
+                            DiscordStatus::Unavailable => (
+                                "Discord off",
+                                theme::c_text_faint(),
+                                "Discord is not running — VibeDrop keeps retrying in the background",
+                            ),
+                        };
+                        ui.label(RichText::new(lang::t(&lang, label)).size(12.5).color(color))
+                            .on_hover_text(lang::t(&lang, tip));
+                        if self.update.status() == vibedrop::update::UpdateStatus::Available {
+                            let hidden = self.update.is_hidden();
+                            let tip = if hidden {
+                                "A new VibeDrop version is available — click to show the notice"
+                            } else {
+                                "A new VibeDrop version is available — see the notice above"
+                            };
+                            if theme::chip(ui, lang::t(&lang, "UPDATE"), theme::c_warning(), !hidden)
+                                .on_hover_text(lang::t(&lang, tip))
+                                .clicked()
+                            {
+                                self.update.show();
+                            }
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if theme::toolbar_button(ui, Icon::Wrench, lang::t(&lang, "Settings")).clicked() {
@@ -2724,6 +2741,73 @@ impl VibeDropApp {
             self.engine.stop_all();
         }
     }
+    /// Persistent update notice. Unlike a toast it stays until the user downloads, snoozes for
+    /// this session, or skips that version permanently — it cannot be missed by blinking away.
+    fn draw_update_banner(&mut self, ui: &mut Ui) {
+        use vibedrop::update::UpdateStatus;
+        if self.update.is_hidden() || self.update.status() != UpdateStatus::Available {
+            return;
+        }
+        let Some(release) = self.update.release() else {
+            return;
+        };
+        let lang = self.settings.language.clone();
+        let mut open_release = false;
+        let mut snooze = false;
+        let mut skip = false;
+        theme::frame_card().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (icon, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                theme::paint_icon(ui.painter(), Icon::Reload, icon.center(), 20.0, theme::c_warning());
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(lang::t(&lang, "UPDATE AVAILABLE"))
+                            .size(15.0)
+                            .strong()
+                            .color(theme::c_warning()),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {}    {}: {}",
+                            lang::t(&lang, "Available"),
+                            release.version,
+                            lang::t(&lang, "Installed"),
+                            vibedrop::update::CURRENT_VERSION
+                        ))
+                        .size(12.5)
+                        .color(theme::c_text_dim()),
+                    );
+                });
+            });
+            let notes = release.notes.trim();
+            if !notes.is_empty() {
+                ui.add_space(5.0);
+                ui.label(RichText::new(notes).size(11.5).color(theme::c_text_faint()));
+            }
+            ui.add_space(7.0);
+            ui.horizontal_wrapped(|ui| {
+                if theme::primary_button(ui, lang::t(&lang, "Open release page")).clicked() {
+                    open_release = true;
+                }
+                if theme::secondary_button(ui, lang::t(&lang, "Remind me later")).clicked() {
+                    snooze = true;
+                }
+                if theme::secondary_button(ui, lang::t(&lang, "Skip this version")).clicked() {
+                    skip = true;
+                }
+            });
+        });
+        if open_release {
+            Self::open_external_url(&release.url);
+        }
+        if snooze {
+            self.update.snooze();
+        }
+        if skip {
+            self.update.skip();
+        }
+    }
+
     /// A banner under the window top when an audio device needs attention. A silent failure is
     /// the worst outcome, so everything that is not "working as chosen" is shown here.
     fn draw_alert_banner(&mut self, ui: &mut Ui) {
@@ -2799,12 +2883,12 @@ impl VibeDropApp {
                     .inner_margin(egui::Margin::symmetric(26.0, 20.0)),
             )
             .show(ctx, |ui| {
+                self.draw_update_banner(ui);
                 self.draw_alert_banner(ui);
                 match self.mode {
                     AppMode::Tab => match self.page {
                         Page::Library | Page::Favorites => self.draw_sound_page(ui),
                         Page::History => self.draw_history_page(ui),
-                        Page::Mixer => self.draw_mixer_page(ui),
                         Page::Settings => self.draw_settings_page(ui),
                     },
                     AppMode::Music => match self.music_section {
@@ -3444,6 +3528,12 @@ impl VibeDropApp {
 
     /// Push the current playback state to Discord (cheap, runs every frame).
     fn sync_presence(&mut self) {
+        let lang = self.settings.language.clone();
+        let context = format!(
+            "VibeDrop {} · {}",
+            env!("CARGO_PKG_VERSION"),
+            vibedrop::edition::Edition::Experimental.title()
+        );
         // Music takes precedence: it is the long-running thing the user is listening to.
         if self.music_player.state().is_active() {
             if let Some(track) = self.music_player.current_track(&self.music) {
@@ -3454,13 +3544,26 @@ impl VibeDropApp {
                 };
                 let playing = self.music_player.state() == PlaybackState::Playing;
                 let (pos, total) = self.music_player.time();
+                let started = playing.then(|| (unix_now() as i64).saturating_sub(pos.round() as i64));
+                let ends_at = playing.then(|| {
+                    let begin = started.unwrap_or_else(|| unix_now() as i64);
+                    begin + (total - pos).ceil().max(0.0) as i64
+                });
                 let state = if playing && total > 0.0 {
                     Some(format!("{} / {}", theme::fmt_time(pos), theme::fmt_time(total)))
+                } else if playing {
+                    Some(lang::t(&lang, "Music").to_string())
                 } else {
-                    Some(lang::t(&self.settings.language, "Music").to_string())
+                    Some(lang::t(&lang, "Paused").to_string())
                 };
-                let started = playing.then(|| (unix_now() as i64).saturating_sub(pos.round() as i64));
-                self.discord.set(Some(name), state, started);
+                self.discord.set(Activity::playing(
+                    ActivityKind::Music,
+                    name,
+                    state,
+                    started,
+                    ends_at,
+                    context,
+                ));
                 return;
             }
         }
@@ -3471,20 +3574,39 @@ impl VibeDropApp {
             .map(|e| e.name.clone());
         let playing = self.now_playing.as_deref().is_some_and(|id| self.engine.is_playing(id));
         let progress = self.now_playing.as_deref().and_then(|id| self.engine.progress(id));
-        let (details, state, started) = match (&now_name, playing, progress) {
+        let activity = match (&now_name, playing, progress) {
             (Some(name), true, Some((pos, total))) => {
+                let started = (unix_now() as i64).saturating_sub(pos.round() as i64);
+                let ends_at = if total > 0.0 {
+                    Some(started + (total - pos).ceil().max(0.0) as i64)
+                } else {
+                    None
+                };
                 let state = if total > 0.0 {
                     format!("{} / {}", theme::fmt_time(pos), theme::fmt_time(total))
                 } else {
                     theme::fmt_time(pos)
                 };
-                let started = (unix_now() as i64).saturating_sub(pos.round() as i64);
-                (Some(name.clone()), Some(state), Some(started))
+                Activity::playing(
+                    ActivityKind::Sound,
+                    name.clone(),
+                    Some(state),
+                    Some(started),
+                    ends_at,
+                    context,
+                )
             }
-            (Some(name), _, _) => (Some(name.clone()), None, None),
-            (None, _, _) => (None, None, None),
+            (Some(name), _, _) => Activity::playing(
+                ActivityKind::Sound,
+                name.clone(),
+                Some(lang::t(&lang, "Paused").to_string()),
+                None,
+                None,
+                context,
+            ),
+            (None, _, _) => Activity::idle(context),
         };
-        self.discord.set(details, state, started);
+        self.discord.set(activity);
     }
 
     // ---- Drawing: music ----------------------------------------------------------------------
@@ -4298,117 +4420,6 @@ impl VibeDropApp {
 
     // ---- Drawing: history --------------------------------------------------------------------
 
-    fn draw_mixer_page(&mut self, ui: &mut Ui) {
-        use vibedrop::volume_mixer::SessionState;
-
-        let lang_code = self.settings.language.clone();
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(lang::t(&lang_code, "Volume Mixer"))
-                    .size(25.0)
-                    .strong()
-                    .color(theme::c_text()),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::secondary_button(ui, lang::t(&lang_code, "Refresh sessions")).clicked() {
-                    self.mixer_sessions = self.mixer.sessions();
-                    self.mixer_refreshed_at = Instant::now();
-                }
-            });
-        });
-        ui.label(
-            RichText::new(lang::t(&lang_code, "Control the output level of each active app."))
-                .size(12.0)
-                .color(theme::c_text_dim()),
-        );
-        ui.add_space(10.0);
-
-        if self.mixer_refreshed_at.elapsed() >= Duration::from_secs(3) {
-            self.mixer_sessions = self.mixer.sessions();
-            self.mixer_refreshed_at = Instant::now();
-        }
-
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(self.mixer.backend_name())
-                    .size(10.5)
-                    .color(theme::c_text_faint()),
-            );
-            if !self.mixer.is_supported() {
-                ui.label(
-                    RichText::new(lang::t(&lang_code, "Per-app volume requires Windows (WASAPI)."))
-                        .size(10.5)
-                        .color(theme::c_warning()),
-                );
-            }
-        });
-        ui.add_space(8.0);
-
-        if self.mixer_sessions.is_empty() {
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(lang::t(&lang_code, "No active audio sessions."))
-                    .size(13.0)
-                    .color(theme::c_text_dim()),
-            );
-            return;
-        }
-
-        let mut changes = Vec::new();
-        egui::ScrollArea::vertical()
-            .id_salt("per_app_volume_sessions")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for session in &mut self.mixer_sessions {
-                    ui.horizontal(|ui| {
-                        ui.set_min_height(42.0);
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(if session.name.is_empty() {
-                                    format!("Process {}", session.pid)
-                                } else {
-                                    session.name.clone()
-                                })
-                                .size(13.0)
-                                .strong()
-                                .color(theme::c_text()),
-                            );
-                            let state = if !session.process_alive || session.state == SessionState::Expired {
-                                lang::t(&lang_code, "Inactive")
-                            } else if session.state == SessionState::Active {
-                                lang::t(&lang_code, "Active")
-                            } else {
-                                lang::t(&lang_code, "Inactive")
-                            };
-                            ui.label(RichText::new(state).size(10.0).color(theme::c_text_faint()));
-                        });
-                        ui.add_space(14.0);
-                        let slider_width = (ui.available_width() - 96.0).clamp(90.0, 260.0);
-                        if ui
-                            .add_sized(
-                                [slider_width, 20.0],
-                                egui::Slider::new(&mut session.volume, 0.0..=1.0)
-                                    .show_value(true)
-                                    .custom_formatter(|value, _| format!("{:.0}%", value * 100.0)),
-                            )
-                            .changed()
-                        {
-                            changes.push((session.session_id.clone(), session.volume, session.muted));
-                        }
-                        if ui.checkbox(&mut session.muted, lang::t(&lang_code, "Mute")).changed() {
-                            changes.push((session.session_id.clone(), session.volume, session.muted));
-                        }
-                    });
-                    ui.separator();
-                }
-            });
-
-        for (id, volume, muted) in changes {
-            let _ = self.mixer.set_session_volume(&id, volume);
-            let _ = self.mixer.set_session_muted(&id, muted);
-        }
-    }
-
     fn draw_history_page(&mut self, ui: &mut Ui) {
         let lang = self.settings.language.clone();
         let mut clear = false;
@@ -5029,6 +5040,8 @@ impl VibeDropApp {
         let mut import_backup = false;
         let mut open_data_folder = false;
         let mut check_music_tools = false;
+        let mut check_updates = false;
+        let mut show_update = false;
 
         page_header(
             ui,
@@ -5788,6 +5801,76 @@ impl VibeDropApp {
                         }
                     });
                     ui.add_space(4.0);
+                    theme::section_title(ui, lang::t(&lang, "UPDATES"));
+                    let (state, color) = match self.update.status() {
+                        vibedrop::update::UpdateStatus::Checking => (
+                            lang::t(&lang, "Checking for updates"),
+                            theme::c_text_dim(),
+                        ),
+                        vibedrop::update::UpdateStatus::Available => (
+                            lang::t(&lang, "Update available"),
+                            theme::c_warning(),
+                        ),
+                        vibedrop::update::UpdateStatus::UpToDate => (
+                            lang::t(&lang, "You are up to date"),
+                            theme::c_accent(),
+                        ),
+                        vibedrop::update::UpdateStatus::Failed => (
+                            lang::t(&lang, "Update check failed — will retry"),
+                            theme::c_text_dim(),
+                        ),
+                    };
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(lang::t(&lang, "Update check")).size(12.5).strong());
+                        ui.label(RichText::new(state).size(12.5).color(color));
+                    });
+                    ui.horizontal(|ui| {
+                        if theme::secondary_button(ui, lang::t(&lang, "Check for updates now")).clicked() {
+                            check_updates = true;
+                        }
+                        if self.update.status() == vibedrop::update::UpdateStatus::Available
+                            && theme::secondary_button(ui, lang::t(&lang, "Show update notice")).clicked()
+                        {
+                            show_update = true;
+                        }
+                    });
+                    ui.add_space(4.0);
+                    theme::section_title(ui, lang::t(&lang, "DISCORD STATUS"));
+                    let (state, color) = match self.discord.status() {
+                        DiscordStatus::Connected => (
+                            lang::t(&lang, "Connected"),
+                            theme::c_accent(),
+                        ),
+                        DiscordStatus::Connecting => (
+                            lang::t(&lang, "Waiting for Discord"),
+                            theme::c_text_dim(),
+                        ),
+                        DiscordStatus::Unavailable => (
+                            lang::t(&lang, "Discord is not running"),
+                            theme::c_warning(),
+                        ),
+                    };
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(lang::t(&lang, "Rich Presence")).size(12.5).strong());
+                        ui.label(RichText::new(state).size(12.5).color(color));
+                    });
+                    ui.label(
+                        RichText::new(lang::t(
+                            &lang,
+                            "Shows the playing sound or track with its progress and the current edition. VibeDrop reconnects automatically when Discord starts.",
+                        ))
+                        .size(12.0)
+                        .color(theme::c_text_faint()),
+                    );
+                    ui.label(
+                        RichText::new(lang::t(
+                            &lang,
+                            "To show the app icon, upload assets/icon.png to the Discord Developer Portal as an Art Asset named logo.",
+                        ))
+                        .size(11.5)
+                        .color(theme::c_text_faint()),
+                    );
+                    ui.add_space(4.0);
                     theme::section_title(ui, lang::t(&lang, "DATA FOLDER"));
                     ui.label(RichText::new(self.paths.root().display().to_string()).size(12.5).color(theme::c_text_dim()));
                     ui.label(
@@ -5817,6 +5900,13 @@ impl VibeDropApp {
         if refresh_devices {
             self.engine.rescan_devices();
             self.engine.configure(self.device_config());
+        }
+        if check_updates {
+            self.update.check_now();
+            self.toast(ToastKind::Info, lang::t(&lang, "Checking for updates...").to_string());
+        }
+        if show_update {
+            self.update.show();
         }
         if check_music_tools {
             self.music_tools = Tools::discover(&self.settings.music);

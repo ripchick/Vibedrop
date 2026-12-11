@@ -4627,7 +4627,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vibedrop"
-version = "0.12.0"
+version = "0.30.0"
 dependencies = [
  "base64 0.22.1",
  "cpal",
@@ -4650,14 +4650,13 @@ dependencies = [
  "url",
  "uuid",
  "winapi",
- "windows 0.58.0",
  "winreg",
  "winres",
 ]
 
 [[package]]
 name = "vibedrop-experimental"
-version = "2.0.0"
+version = "0.30.0"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",
@@ -4677,7 +4676,7 @@ dependencies = [
 
 [[package]]
 name = "vibedrop-music"
-version = "2.0.0"
+version = "0.30.0"
 dependencies = [
  "crossbeam-channel",
  "eframe",
@@ -4692,7 +4691,7 @@ dependencies = [
 
 [[package]]
 name = "vibedrop-tab"
-version = "2.0.0"
+version = "0.30.0"
 dependencies = [
  "eframe",
  "egui_extras",

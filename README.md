@@ -2,7 +2,7 @@
 
 <img src="assets/icon.png" alt="VibeDrop" width="110">
 
-# VibeDrop 2.0
+# VibeDrop 0.30.0
 
 **A free, open-source soundboard & music hub for voice chats.**
 
@@ -28,7 +28,7 @@ Build a sound library, import music from Spotify, and find new tracks online.
 | **🎧 Dual output** | Preview in your headphones and send the same audio to Discord through a virtual microphone route. |
 | **🎵 Music** | Spotify track & album imports, album queues, repeat modes and per-track download status. |
 | **🔎 Online search** | Find tracks by title *or a remembered lyric* on YouTube and SoundCloud, then add them to your library. |
-| **🎚 Audio tools** | Software mixer with limiter and soft clipper, volume mixer, visualizer and lyrics. |
+| **🎚 Audio tools** | Software mixer with limiter and soft clipper, visualizer and lyrics. |
 | **⌨️ Global hotkeys** | Trigger sounds and playback from anywhere; conflicts and unavailable hotkeys are reported, never silently ignored. |
 | **🎨 Make it yours** | Three themes, arbitrary accent colour, corner radius, font size and per-panel visibility — applied instantly. |
 | **🔐 Your data stays yours** | Library, settings and history live in your user profile; export/import a backup at any time. |
@@ -41,9 +41,9 @@ and a common data root, keep separate settings, and can run at the same time.
 
 | Edition | Executable | Best for |
 |:---|:---|:---|
-| **VibeDrop Experimental** | `vibedrop-experimental.exe` | The full audio hub: soundboard, music, online search, visualizer, lyrics, volume mixer, mini player, history and playlists |
+| **VibeDrop Experimental** | `vibedrop-experimental.exe` | The full audio hub: soundboard, music, online search, visualizer, lyrics, mini player, history and playlists |
 | **VibeDrop Music** | `vibedrop-music.exe` | A standalone music player — no soundboard extras |
-| **VibeDrop Tab** | `vibedrop-tab.exe` | A lightweight soundboard with a volume mixer — no music modules |
+| **VibeDrop Tab** | `vibedrop-tab.exe` | A lightweight soundboard — no music modules |
 
 > All three are in the release archive. On Windows, per-user data lives in
 > `%LOCALAPPDATA%\VibeDrop\VibeDrop\data`; on macOS it is `~/Library/Application Support/`.

@@ -5,10 +5,13 @@
 //!
 //! Real functionality on the shared Vibedrop Core: soundboard library, categories, custom
 //! collections, favorites, search, tags, global hotkeys, simultaneous playback, per-sound volume,
-//! audio import + drag-and-drop, rename/delete, output/input device settings, per-app volume mixer.
+//! audio import + drag-and-drop, rename/delete, output/input device settings.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use eframe::egui::{
+    self, vec2, Align, Align2, Color32, FontId, Layout, Margin, Pos2, Rect, RichText, Rounding, Sense, Stroke,
+};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -20,11 +23,6 @@ use vibedrop::paths::AppPaths;
 use vibedrop::settings::Settings;
 use vibedrop::soundboard::{
     all_categories, all_tags, visible_sounds, CompactMode, SoundFilter, SoundSort, SoundboardExt,
-};
-use vibedrop::volume_mixer::{platform_mixer, AudioSession, VolumeMixer};
-
-use eframe::egui::{
-    self, vec2, Align, Align2, Color32, FontId, Layout, Margin, Pos2, Rect, RichText, Rounding, Sense, Stroke,
 };
 use vibedrop::theme::{self, Icon};
 
@@ -50,7 +48,6 @@ struct TabApp {
     sort: SoundSort,
     compact: CompactMode,
     show_settings: bool,
-    show_mixer: bool,
     rename_id: Option<String>,
     rename_buf: String,
     hotkey_id: Option<String>,
@@ -60,8 +57,6 @@ struct TabApp {
     status: String,
     output_devices: Vec<String>,
     input_devices: Vec<String>,
-    mixer: Box<dyn VolumeMixer>,
-    sessions: Vec<AudioSession>,
     dirty: bool,
 }
 
@@ -112,7 +107,6 @@ impl TabApp {
             sort: SoundSort::Name,
             compact: CompactMode::Off,
             show_settings: false,
-            show_mixer: false,
             rename_id: None,
             rename_buf: String::new(),
             hotkey_id: None,
@@ -122,8 +116,6 @@ impl TabApp {
             status: String::new(),
             output_devices: vibedrop::audio::engine::output_device_names(),
             input_devices: vibedrop::audio::engine::input_device_names(),
-            mixer: platform_mixer(),
-            sessions: Vec::new(),
             dirty: false,
         };
 
@@ -591,24 +583,7 @@ impl eframe::App for TabApp {
                             .clicked()
                         {
                             self.show_settings = !self.show_settings;
-                            if self.show_settings {
-                                self.show_mixer = false;
-                            }
                         }
-                        if theme::icon_button(ui, Icon::Volume, 18.0, self.show_mixer)
-                            .on_hover_text(vibedrop::lang::t(&self.settings.language, "Per-app volume mixer"))
-                            .clicked()
-                        {
-                            self.show_mixer = !self.show_mixer;
-                            if self.show_mixer {
-                                self.show_settings = false;
-                                self.sessions = self.mixer.sessions();
-                            }
-                        }
-                        ui.toggle_value(
-                            &mut self.show_mixer,
-                            RichText::new(vibedrop::lang::t(&self.settings.language, "Mixer")).size(11.5),
-                        );
                         if theme::secondary_button(ui, vibedrop::lang::t(&self.settings.language, "Stop all")).clicked()
                         {
                             self.engine.stop_all();
@@ -719,96 +694,6 @@ impl eframe::App for TabApp {
             });
 
         // ---- Right-hand panels --------------------------------------------------------------
-        if self.show_mixer {
-            egui::SidePanel::right("mixer")
-                .default_width(280.0)
-                .frame(
-                    egui::Frame::none()
-                        .fill(theme::c_sidebar())
-                        .inner_margin(Margin::symmetric(14.0, 16.0)),
-                )
-                .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(vibedrop::lang::t(&self.settings.language, "Volume mixer"))
-                                .size(17.0)
-                                .strong()
-                                .color(theme::c_text()),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .small_button(vibedrop::lang::t(&self.settings.language, "Close"))
-                                .clicked()
-                            {
-                                self.show_mixer = false;
-                            }
-                        });
-                    });
-                    ui.label(
-                        RichText::new(self.mixer.backend_name())
-                            .size(10.5)
-                            .color(theme::c_text_faint()),
-                    );
-                    if ui
-                        .small_button(vibedrop::lang::t(&self.settings.language, "Refresh sessions"))
-                        .clicked()
-                    {
-                        self.sessions = self.mixer.sessions();
-                    }
-                    if self.sessions.is_empty() {
-                        self.sessions = self.mixer.sessions();
-                    }
-                    let mut changes: Vec<(String, f32, bool)> = Vec::new();
-                    egui::ScrollArea::vertical()
-                        .id_salt("mixer_sessions")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            for session in &mut self.sessions {
-                                theme::frame_card().show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    ui.label(
-                                        RichText::new(if session.name.is_empty() {
-                                            format!("Process {}", session.pid)
-                                        } else {
-                                            session.name.clone()
-                                        })
-                                        .size(12.0)
-                                        .strong()
-                                        .color(theme::c_text()),
-                                    );
-                                    if !session.process_alive {
-                                        ui.label(
-                                            RichText::new(vibedrop::lang::t(&self.settings.language, "process exited"))
-                                                .size(9.5)
-                                                .color(theme::c_text_faint()),
-                                        );
-                                    }
-                                    if ui.checkbox(&mut session.muted, "Mute").changed() {
-                                        changes.push((session.session_id.clone(), session.volume, session.muted));
-                                    }
-                                    if ui.add(egui::Slider::new(&mut session.volume, 0.0..=1.0)).changed() {
-                                        changes.push((session.session_id.clone(), session.volume, session.muted));
-                                    }
-                                });
-                            }
-                        });
-                    for (id, volume, muted) in changes {
-                        let _ = self.mixer.set_session_volume(&id, volume);
-                        let _ = self.mixer.set_session_muted(&id, muted);
-                    }
-                    if !self.mixer.is_supported() {
-                        ui.label(
-                            RichText::new(vibedrop::lang::t(
-                                &self.settings.language,
-                                "Per-app volume requires Windows (WASAPI).",
-                            ))
-                            .size(10.0)
-                            .color(theme::c_text_faint()),
-                        );
-                    }
-                });
-        }
-
         if self.show_settings {
             egui::SidePanel::right("settings")
                 .default_width(300.0)

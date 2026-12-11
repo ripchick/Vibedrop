@@ -11,7 +11,7 @@
 //!   unified queue with shuffle/repeat, playlists, history.
 //! * **Audio Visualizer** — [`visualizer`] (feature `visualizer`): real-signal spectrum/waveform.
 //! * **Lyrics** — [`lyrics`] (feature `lyrics`): current-track lookup, synced (LRC) + plain lyrics and cache.
-//! * **Volume Mixer** — [`volume_mixer`] (feature `volume-mixer`): per-app session control.
+//! * **Updates** — [`update`]: background GitHub Releases check with a persistent notice.
 //!
 //! Shared infrastructure: settings ([`settings`]), persistence ([`fsutil`] + [`paths`]),
 //! input/output device management ([`audio::engine`] + [`audio::routing`]), global hotkeys
@@ -33,6 +33,7 @@ pub mod settings;
 pub mod soundboard;
 pub mod system;
 pub mod theme;
+pub mod update;
 
 /// Music Player module (feature `music`). Not compiled into soundboard-only editions.
 #[cfg(feature = "music")]
@@ -45,7 +46,3 @@ pub mod visualizer;
 /// Lyrics module (feature `lyrics`).
 #[cfg(feature = "lyrics")]
 pub mod lyrics;
-
-/// Per-application Volume Mixer module (feature `volume-mixer`).
-#[cfg(feature = "volume-mixer")]
-pub mod volume_mixer;

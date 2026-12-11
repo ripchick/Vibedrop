@@ -1,7 +1,7 @@
 //! Editions: Vibedrop 2.0 ships as **one shared codebase** built into **three standalone apps**.
 //!
 //! * [`Edition::Experimental`] — full Audio Hub: Soundboard + Music + Visualizer + Lyrics +
-//!   Volume Mixer + Mini Player + history + playlists + global media hotkeys.
+//!   Mini Player + history + playlists + global media hotkeys.
 //! * [`Edition::Tab`] — lightweight standalone **Soundboard only**; no music modules are compiled.
 //! * [`Edition::Music`] — standalone **Music Player**; no soundboard-only extras required.
 //!
@@ -88,7 +88,6 @@ impl Edition {
                 music: true,
                 visualizer: true,
                 lyrics: true,
-                volume_mixer: true,
                 mini_player: true,
                 music_history: true,
                 custom_playlists: true,
@@ -102,7 +101,6 @@ impl Edition {
                 music: false,
                 visualizer: false,
                 lyrics: false,
-                volume_mixer: true, // "audio sessions, if supported by the OS"
                 mini_player: false,
                 music_history: false,
                 custom_playlists: false, // soundboard collections, not music playlists
@@ -116,7 +114,6 @@ impl Edition {
                 music: true,
                 visualizer: true,
                 lyrics: true,
-                volume_mixer: false,
                 mini_player: true,
                 music_history: true,
                 custom_playlists: true,
@@ -150,7 +147,6 @@ pub struct EditionFeatures {
     pub music: bool,
     pub visualizer: bool,
     pub lyrics: bool,
-    pub volume_mixer: bool,
     pub mini_player: bool,
     pub music_history: bool,
     pub custom_playlists: bool,
@@ -178,7 +174,7 @@ mod tests {
     #[test]
     fn experimental_has_everything() {
         let f = Edition::Experimental.features();
-        assert!(f.soundboard && f.music && f.visualizer && f.lyrics && f.volume_mixer && f.mini_player);
+        assert!(f.soundboard && f.music && f.visualizer && f.lyrics && f.mini_player);
     }
 
     #[test]
