@@ -302,9 +302,20 @@ fn activity_payload(pid: u32, presence: Option<&Presence>) -> String {
                 Some(url) if !url.is_empty() => url,
                 _ => APP_ICON_URL,
             };
+            let timestamps = match presence.and_then(|p| p.started) {
+                Some(started) => match presence.and_then(|p| p.ended) {
+                    Some(ended) if ended > started => {
+                        format!(",\"timestamps\":{{\"start\":{started},\"end\":{ended}}}")
+                    }
+                    _ => format!(",\"timestamps\":{{\"start\":{started}}}"),
+                },
+                None => String::new(),
+            };
             format!(
                 "{{\"name\":\"{ACTIVITY_NAME}\",\"type\":0,\"application_id\":\"{CLIENT_ID}\",\
-                 \"assets\":{{\"large_image\":{}}},\"instance\":true}}",
+                 \"assets\":{{\"large_image\":{}}},{timestamps},\
+                 \"buttons\":[{{\"label\":\"Open on GitHub\",\"url\":\"{GITHUB_URL}\"}}],\
+                 \"instance\":true}}",
                 json_str(image)
             )
         }
@@ -432,5 +443,6 @@ mod tests {
         assert_eq!(value["args"]["activity"]["type"], 0);
         // The program icon is a picture address, so Discord always shows the current one.
         assert_eq!(value["args"]["activity"]["assets"]["large_image"], APP_ICON_URL);
+        assert_eq!(value["args"]["activity"]["buttons"][0]["url"], GITHUB_URL);
     }
 }
