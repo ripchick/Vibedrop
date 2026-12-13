@@ -11,6 +11,7 @@ use std::time::Duration;
 
 pub const CLIENT_ID: &str = "1569429358538526820";
 const ACTIVITY_NAME: &str = "VibeDrop";
+const GITHUB_URL: &str = "https://github.com/ripchick/Vibedrop";
 /// The program icon as a picture address. Discord fetches it itself, so the icon in Discord is
 /// always the current one (the asset uploaded in the developer portal stays untouched).
 pub const APP_ICON_URL: &str = "https://raw.githubusercontent.com/ripchick/Vibedrop/main/assets/icon.png";
@@ -283,9 +284,13 @@ fn activity_payload(pid: u32, presence: Option<&Presence>) -> String {
                 }
                 _ => "\"assets\":{\"large_image\":\"logo\"}".to_string(),
             };
+            // Discord's own "listening" card: type 2 plus BOTH timestamps draws the same
+            // progress bar it uses for Spotify; no custom progress field is involved.
+            // Buttons are part of the activity object, so the GitHub link lives in Discord.
             format!(
                 "{{\"name\":\"{ACTIVITY_NAME}\",\"type\":2,\"application_id\":\"{CLIENT_ID}\",\
                  \"details\":{},\"state\":{},{assets}{timestamps},\
+                 \"buttons\":[{{\"label\":\"Open on GitHub\",\"url\":\"{GITHUB_URL}\"}}],\
                  \"instance\":true}}",
                 json_str(details),
                 json_str(state),
@@ -308,6 +313,12 @@ fn activity_payload(pid: u32, presence: Option<&Presence>) -> String {
         "{{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"{}\",\"args\":{{\"pid\":{pid},\"activity\":{activity}}}}}",
         nonce()
     )
+}
+
+/// Discord can only load `http(s)` images. Local `file://` covers must fall back to the app icon.
+pub fn is_public_image(url: &str) -> bool {
+    let url = url.trim();
+    url.starts_with("https://") || url.starts_with("http://")
 }
 
 fn json_str(s: &str) -> String {
@@ -396,6 +407,14 @@ mod tests {
         let activity = &value["args"]["activity"];
         assert_eq!(activity["type"], 2);
         assert_eq!(activity["details"], "Кино - Спокойная ночь");
+        assert_eq!(activity["buttons"][0]["label"], "Open on GitHub");
+        assert_eq!(activity["buttons"][0]["url"], GITHUB_URL);
+    }
+
+    #[test]
+    fn local_cover_urls_are_not_sent_to_discord() {
+        assert!(is_public_image("https://example.com/a.jpg"));
+        assert!(!is_public_image("file:///C:/data/covers/a.jpg"));
     }
 
     #[test]

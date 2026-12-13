@@ -3763,6 +3763,7 @@ impl VibeDropApp {
                     album
                         .as_ref()
                         .and_then(|a| a.cover_url.clone())
+                        .filter(|url| crate::discord::is_public_image(url))
                         .or_else(|| Some(crate::discord::APP_ICON_URL.to_string())),
                     Some(track.title.clone()),
                 );

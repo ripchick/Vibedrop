@@ -114,15 +114,32 @@ fn load_or_download(url: &str, dir: &Path) -> Option<Decoded> {
     let _ = std::fs::create_dir_all(dir);
     let file = cache_file(dir, url);
     let bytes = match std::fs::read(&file) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            let bytes = download(url)?;
+        Ok(bytes) if !bytes.is_empty() => bytes,
+        _ => {
+            // Music imported earlier keeps its cover as a `file://` address pointing at the
+            // user's data folder. HTTP download cannot fetch that, so read it directly.
+            let bytes = match local_path(url) {
+                Some(path) => std::fs::read(path).ok()?,
+                None => download(url)?,
+            };
             // A cover that cannot be cached is still worth showing.
             let _ = std::fs::write(&file, &bytes);
             bytes
         }
     };
     decode(url, &bytes)
+}
+
+/// Turn a `file:///...` cover address into a local path.
+fn local_path(url: &str) -> Option<PathBuf> {
+    if !url.starts_with("file:///") {
+        return None;
+    }
+    #[cfg(windows)]
+    let path = &url[8..]; // C:/Users/...
+    #[cfg(not(windows))]
+    let path = &url[7..]; // /home/...
+    Some(PathBuf::from(path.replace("%20", " ")))
 }
 
 fn download(url: &str) -> Option<Vec<u8>> {
@@ -179,5 +196,20 @@ mod tests {
     #[test]
     fn a_broken_image_is_skipped() {
         assert!(decode("x", b"not an image").is_none());
+    }
+
+    #[test]
+    fn local_cover_address_is_parsed() {
+        #[cfg(windows)]
+        assert_eq!(
+            local_path("file:///C:/Users/me/covers/a%20b.jpg").unwrap(),
+            PathBuf::from("C:/Users/me/covers/a b.jpg")
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            local_path("file:///home/me/covers/a.jpg").unwrap(),
+            PathBuf::from("/home/me/covers/a.jpg")
+        );
+        assert!(local_path("https://example.com/a.jpg").is_none());
     }
 }
