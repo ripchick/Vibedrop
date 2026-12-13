@@ -313,7 +313,7 @@ fn activity_payload(pid: u32, presence: Option<&Presence>) -> String {
             };
             format!(
                 "{{\"name\":\"{ACTIVITY_NAME}\",\"type\":0,\"application_id\":\"{CLIENT_ID}\",\
-                 \"assets\":{{\"large_image\":{}}},{timestamps},\
+                 \"assets\":{{\"large_image\":{}}}{timestamps},\
                  \"buttons\":[{{\"label\":\"Open on GitHub\",\"url\":\"{GITHUB_URL}\"}}],\
                  \"instance\":true}}",
                 json_str(image)
